@@ -1,0 +1,123 @@
+package rest;
+
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.Map;
+
+import io.vertx.core.buffer.Buffer;
+import io.vertx.ext.web.Router;
+import io.vertx.ext.web.RoutingContext;
+
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
+import jakarta.inject.Inject;
+
+import org.jboss.logging.Logger;
+
+@ApplicationScoped
+public class AsyncUploadRoute {
+
+    private static final Logger log = Logger.getLogger(AsyncUploadRoute.class);
+
+    @Inject
+    UploadState state;
+
+    void registerRoutes(@Observes Router router) {
+        router.post("/api/v2/upload-async").handler(this::handleUploadStream);
+    }
+
+    private void handleUploadStream(RoutingContext rc) {
+        String releaseId = rc.queryParams().get("releaseId");
+        if (releaseId == null) {
+            rc.response().setStatusCode(400)
+                    .putHeader("Content-Type", "application/json")
+                    .end("{\"received\":0,\"failed\":0}");
+            return;
+        }
+
+        Map<String, UploadResource.ManifestInfo> manifest = state.getManifest(releaseId);
+        if (manifest == null) {
+            rc.response().setStatusCode(400)
+                    .putHeader("Content-Type", "application/json")
+                    .end("{\"received\":0,\"failed\":0}");
+            return;
+        }
+
+        String failAfterStr = rc.queryParams().get("failAfter");
+        Integer failAfter = failAfterStr != null ? Integer.parseInt(failAfterStr) : null;
+        String failMode = rc.queryParams().get("failMode");
+
+        var parser = new Object() {
+            Buffer buf = Buffer.buffer();
+            int pos = 0;
+            int received = 0;
+            int failed = 0;
+        };
+
+        rc.request().handler(chunk -> {
+            parser.buf.appendBuffer(chunk);
+
+            while (true) {
+                int remaining = parser.buf.length() - parser.pos;
+                if (remaining < 2) break;
+
+                int pathLen = parser.buf.getUnsignedShort(parser.pos);
+                if (remaining < 2 + pathLen + 4) break;
+
+                int contentLen = parser.buf.getInt(parser.pos + 2 + pathLen);
+                int frameSize = 2 + pathLen + 4 + contentLen;
+                if (remaining < frameSize) break;
+
+                String path = parser.buf.getString(parser.pos + 2, parser.pos + 2 + pathLen);
+                byte[] content = parser.buf.getBytes(parser.pos + 2 + pathLen + 4,
+                        parser.pos + frameSize);
+                parser.pos += frameSize;
+
+                UploadResource.ManifestInfo expected = manifest.get(path);
+                if (expected == null) {
+                    parser.failed++;
+                    continue;
+                }
+                String actualSha256 = sha256(content);
+                if (!actualSha256.equals(expected.sha256())) {
+                    log.warnf("v2 upload-async: checksum mismatch for '%s'", path);
+                    parser.failed++;
+                    continue;
+                }
+                state.recordReceived(releaseId, path, content.length);
+                parser.received++;
+
+                if (failAfter != null && parser.received >= failAfter) {
+                    if ("drop".equals(failMode)) {
+                        rc.request().connection().close();
+                        return;
+                    }
+                    throw new RuntimeException("Injected failure after " + parser.received + " files");
+                }
+            }
+
+            if (parser.pos > 1024 * 1024) {
+                parser.buf = parser.buf.getBuffer(parser.pos, parser.buf.length());
+                parser.pos = 0;
+            }
+        });
+
+        rc.request().endHandler(v -> {
+            log.infof("v2 upload-async: release '%s', %d received, %d failed",
+                    releaseId, parser.received, parser.failed);
+            rc.response()
+                    .putHeader("Content-Type", "application/json")
+                    .end(String.format("{\"received\":%d,\"failed\":%d}",
+                            parser.received, parser.failed));
+        });
+    }
+
+    private static String sha256(byte[] data) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
+        } catch (NoSuchAlgorithmException e) {
+            throw new RuntimeException(e);
+        }
+    }
+}

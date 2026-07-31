@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>io.quarkus.subway</groupId>
+    <artifactId>maven-subway</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <name>Subway - Maven Artifact Publisher</name>
+
+    <modules>
+        <module>proto</module>
+        <module>maven-transport</module>
+        <module>extension</module>
+        <module>webapp</module>
+        <module>integration-tests</module>
+    </modules>
+
+    <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <maven.compiler.release>17</maven.compiler.release>
+
+        <njord.version>0.9.9</njord.version>
+        <maven-resolver.version>1.9.22</maven-resolver.version>
+        <sisu.version>0.9.0.M3</sisu.version>
+        <grpc.version>1.82.1</grpc.version>
+        <protobuf.version>3.25.8</protobuf.version>
+
+        <quarkus.platform.version>3.35.2</quarkus.platform.version>
+        <renarde.version>3.1.8</renarde.version>
+
+        <junit.version>5.11.4</junit.version>
+        <assertj.version>3.27.3</assertj.version>
+    </properties>
+</project>

@@ -1,0 +1,91 @@
+syntax = "proto3";
+
+package io.quarkus.subway;
+
+option java_package = "io.quarkus.subway.proto";
+option java_multiple_files = true;
+
+service SubwayService {
+
+    // Phase 1: Client sends full manifest, server replies with which files it still needs.
+    rpc Negotiate(NegotiateRequest) returns (NegotiateResponse);
+
+    // Phase 2: Client streams file entries back-to-back on a single connection.
+    // Server receives them all, then replies once with an upload summary.
+    rpc StreamUpload(stream FileEntry) returns (UploadResponse);
+
+    // Phase 3: Client asks server to validate and atomically publish.
+    rpc Commit(CommitRequest) returns (CommitResponse);
+
+    // Benchmark: upload all artifacts as a single ZIP blob
+    rpc UploadZip(ZipUploadRequest) returns (UploadStats);
+
+    // Benchmark: upload artifacts grouped by module
+    rpc UploadModules(stream ModuleBundle) returns (UploadStats);
+}
+
+message ManifestEntry {
+    string path = 1;
+    int64 size = 2;
+    string sha256 = 3;
+}
+
+message NegotiateRequest {
+    string release_id = 1;
+    repeated ManifestEntry entries = 2;
+}
+
+message NegotiateResponse {
+    // When need_all is true, the server has nothing — client should send everything.
+    // The needed list is empty in this case to avoid echoing back the full manifest.
+    bool need_all = 3;
+    repeated string needed = 1;
+    int32 already_have = 2;
+}
+
+message FileEntry {
+    string release_id = 1;
+    string path = 2;
+    bytes content = 3;
+}
+
+message UploadResponse {
+    int32 received = 1;
+    int32 failed = 2;
+}
+
+message CommitRequest {
+    string release_id = 1;
+}
+
+message CommitResponse {
+    bool success = 1;
+    string message = 2;
+    repeated string missing = 3;
+}
+
+message ZipUploadRequest {
+    string release_id = 1;
+    bytes zip_content = 2;
+    repeated ManifestEntry entries = 3;
+}
+
+message ModuleArtifact {
+    string path = 1;
+    bytes content = 2;
+    string sha256 = 3;
+}
+
+message ModuleBundle {
+    string release_id = 1;
+    string module_id = 2;
+    repeated ModuleArtifact artifacts = 3;
+}
+
+message UploadStats {
+    int32 files = 1;
+    int64 bytes = 2;
+    int32 modules = 3;
+    double seconds = 4;
+    string message = 5;
+}
