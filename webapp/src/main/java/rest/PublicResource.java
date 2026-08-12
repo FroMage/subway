@@ -3,6 +3,7 @@ package rest;
 import io.quarkiverse.renarde.Controller;
 import io.quarkus.qute.CheckedTemplate;
 import io.quarkus.qute.TemplateInstance;
+import jakarta.ws.rs.Path;
 
 public class PublicResource extends Controller {
 
@@ -11,6 +12,7 @@ public class PublicResource extends Controller {
         public static native TemplateInstance index();
     }
 
+    @Path("/")
     public TemplateInstance index() {
         return Templates.index();
     }

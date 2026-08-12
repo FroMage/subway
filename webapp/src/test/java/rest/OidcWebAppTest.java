@@ -30,7 +30,7 @@ public class OidcWebAppTest {
     public void testLandingPageAccessibleWithoutLogin() {
         given()
                 .when()
-                .get("/PublicResource/index")
+                .get("/")
                 .then()
                 .statusCode(200)
                 .body(containsString("Welcome to Subway"))
@@ -69,7 +69,7 @@ public class OidcWebAppTest {
         given()
                 .when()
                 .filter(cookieFilter)
-                .get("/PublicResource/index")
+                .get("/")
                 .then()
                 .statusCode(200)
                 .body(containsString("Foo Bar"))
