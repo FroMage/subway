@@ -188,6 +188,67 @@ mvn njord:publish -Dpublisher=subway \
 | PostgreSQL + Hibernate ORM Panache | Metadata storage for releases, artifacts, staging state; Panache for concise entity code |
 | Java 17 target | Matches Maven 3.9.x minimum; Quarkus supports 17+ |
 
+## Configuring a Project to Use Subway
+
+Two things are needed: the Njord + Subway core extension in `.mvn/extensions.xml`, and the njord plugin with the subway transport on its classpath.
+
+### 1. Add the core extension
+
+In your project's `.mvn/extensions.xml`, replace the standalone Njord extension with the bundled subway extension (which includes Njord):
+
+```xml
+<!-- .mvn/extensions.xml -->
+<extensions>
+    <!-- Remove or replace the standalone Njord extension: -->
+    <!-- <extension>
+        <groupId>eu.maveniverse.maven.njord</groupId>
+        <artifactId>extension3</artifactId>
+        <version>0.9.9</version>
+    </extension> -->
+
+    <!-- Use the subway extension instead (bundles Njord + Subway publisher): -->
+    <extension>
+        <groupId>io.quarkus.subway</groupId>
+        <artifactId>subway-njord-extension</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </extension>
+</extensions>
+```
+
+### 2. Add the njord plugin with the subway transport
+
+In your project's `pom.xml`, add the njord plugin with `subway-maven-transport` as a dependency. This makes the `subway` publisher available to `njord:publish`:
+
+```xml
+<build>
+    <plugins>
+        <plugin>
+            <groupId>eu.maveniverse.maven.plugins</groupId>
+            <artifactId>njord</artifactId>
+            <version>0.9.9</version>
+            <dependencies>
+                <dependency>
+                    <groupId>io.quarkus.subway</groupId>
+                    <artifactId>subway-maven-transport</artifactId>
+                    <version>1.0.0-SNAPSHOT</version>
+                </dependency>
+            </dependencies>
+        </plugin>
+    </plugins>
+</build>
+```
+
+If your project uses `pluginManagement`, add it there too so child modules inherit the configuration.
+
+### 3. Publish
+
+```bash
+mvn njord:publish -Dpublisher=subway \
+    -Dnjord.publisher.subway.serverTarget=repo.quarkus.io:9090
+```
+
+No other changes to any `pom.xml` are needed — no deploy plugin configuration, no distribution management, no repository declarations. The subway transport handles everything.
+
 ## Building
 
 ```bash
