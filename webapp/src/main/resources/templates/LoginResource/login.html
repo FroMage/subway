@@ -1,0 +1,15 @@
+{#include main}
+{#title}Login - Subway{/title}
+<div class="row justify-content-center">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-body text-center">
+                <h3 class="card-title mb-4">Sign in to Subway</h3>
+                <a class="btn btn-outline-dark btn-lg" href="{uri:RenardeOidcController.loginUsingOidc('google')}" id="googleLoginBtn">
+                    Login with Google
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+{/include}

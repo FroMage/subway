@@ -1,0 +1,13 @@
+{#include main}
+{#title}Dashboard - Subway{/title}
+<h1>Dashboard</h1>
+<div class="card" id="userInfo">
+    <div class="card-body">
+        <h5 class="card-title">Your Profile</h5>
+        <p>Name: <span id="userName">{user.name}</span></p>
+        <p>Email: <span id="userEmail">{user.email}</span></p>
+        <p>Member since: <span id="userCreatedAt">{user.createdAt}</span></p>
+        <p>Last login: <span id="userLastLogin">{user.lastLoginAt}</span></p>
+    </div>
+</div>
+{/include}

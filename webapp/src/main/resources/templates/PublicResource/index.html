@@ -1,0 +1,12 @@
+{#include main}
+{#title}Welcome - Subway{/title}
+<h1>Welcome to Subway</h1>
+<p>The Maven artifact repository.</p>
+{#if inject:user}
+    <p>You are logged in as {inject:user.userId()}. <a href="{uri:ProtectedResource.protectedPage()}">Go to your dashboard</a>.</p>
+{#else}
+    <p>
+        <a class="btn btn-primary" href="{uri:RenardeOidcController.loginUsingOidc('google')}" id="googleLoginBtn">Login with Google</a>
+    </p>
+{/if}
+{/include}
