@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1a1a2e"/>
+      <stop offset="100%" stop-color="#16213e"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded square background -->
+  <rect width="32" height="32" rx="6" fill="url(#bg)"/>
+
+  <!-- Stylized S as train/arrow -->
+  <path d="M8 22 Q8 26 12 26 L20 26 Q24 26 24 22 L24 18 Q24 16 22 16 L12 16
+           Q10 16 10 14 L10 10 Q10 6 14 6 L20 6"
+        fill="none" stroke="#e94560" stroke-width="3.5" stroke-linecap="round"/>
+
+  <!-- Arrow head on the S -->
+  <path d="M17 3 L22 6 L17 9" fill="none" stroke="#e94560" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Rail dots -->
+  <circle cx="12" cy="29" r="1" fill="#e94560" opacity="0.6"/>
+  <circle cx="16" cy="29" r="1" fill="#e94560" opacity="0.6"/>
+  <circle cx="20" cy="29" r="1" fill="#e94560" opacity="0.6"/>
+</svg>
