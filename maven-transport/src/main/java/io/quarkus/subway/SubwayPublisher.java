@@ -65,7 +65,24 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
     @Override
     protected void doPublish(ArtifactStore store) throws IOException {
         String releaseId = store.name();
+        List<ManifestEntry> manifest = buildManifest(store);
+        log.info("Subway: publishing {} artifacts for release '{}'", manifest.size(), releaseId);
 
+        if (config.benchmarks()) {
+            publishGrpc(store, releaseId, manifest);
+
+            String benchId = releaseId + "-" + System.currentTimeMillis();
+            double asyncRestSeconds = publishAsyncRest(benchId + "-async", store, manifest);
+            log.info("Subway benchmark: async-rest={}s ({} files)",
+                    String.format("%.1f", asyncRestSeconds), manifest.size());
+        } else {
+            publishAsyncRest(releaseId, store, manifest);
+            log.info("Subway: release '{}' published successfully", releaseId);
+        }
+    }
+
+    private void publishGrpc(ArtifactStore store, String releaseId,
+            List<ManifestEntry> manifest) throws IOException {
         ManagedChannel channel = ManagedChannelBuilder
                 .forTarget(config.serverTarget())
                 .usePlaintext()
@@ -78,14 +95,9 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
             SubwayServiceGrpc.SubwayServiceStub asyncStub =
                     SubwayServiceGrpc.newStub(channel);
 
-            List<ManifestEntry> manifest = buildManifest(store);
-            log.info("Subway: publishing {} artifacts for release '{}'", manifest.size(), releaseId);
-
-            // Phase 1: Negotiate
             List<String> needed = negotiate(blockingStub, releaseId, manifest);
             log.info("Subway: server needs {} of {} artifacts", needed.size(), manifest.size());
 
-            // Phase 2: Stream upload, re-negotiate until done
             while (!needed.isEmpty()) {
                 streamUpload(asyncStub, store, releaseId, needed);
                 List<String> stillNeeded = negotiate(blockingStub, releaseId, manifest);
@@ -99,15 +111,8 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
                 }
             }
 
-            // Phase 3: Commit
             commit(blockingStub, releaseId);
-            log.info("Subway: release '{}' published successfully", releaseId);
-
-            // Benchmark: async REST upload via Vert.x chunked streaming
-            String benchId = releaseId + "-" + System.currentTimeMillis();
-            double asyncRestSeconds = benchmarkAsyncRest(benchId + "-async", store, manifest);
-            log.info("Subway benchmark: async-rest={}s ({} files)",
-                    String.format("%.1f", asyncRestSeconds), manifest.size());
+            log.info("Subway: release '{}' published successfully via gRPC", releaseId);
         } finally {
             channel.shutdown();
             try {
@@ -252,155 +257,175 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
         }
     }
 
-    private double benchmarkAsyncRest(String releaseId, ArtifactStore store,
+    private double publishAsyncRest(String releaseId, ArtifactStore store,
             List<ManifestEntry> manifest) throws IOException {
-        log.info("Subway benchmark: starting async-rest upload (Vert.x chunked)");
         long startNanos = System.nanoTime();
         try {
             HttpClient client = HttpClient.newHttpClient();
             String baseUrl = "http://" + config.serverTarget();
+            String manifestJson = buildManifestJson(releaseId, manifest);
 
-            // Phase 1: Negotiate (JDK client — simple request/response)
-            StringBuilder manifestJson = new StringBuilder("{\"releaseId\":\"").append(releaseId)
-                    .append("\",\"entries\":[");
-            for (int i = 0; i < manifest.size(); i++) {
-                ManifestEntry e = manifest.get(i);
-                if (i > 0) manifestJson.append(",");
-                manifestJson.append(String.format(
-                        "{\"path\":\"%s\",\"size\":%d,\"sha256\":\"%s\"}",
-                        e.getPath(), e.getSize(), e.getSha256()));
-            }
-            manifestJson.append("]}");
+            Set<String> needed = restNegotiate(client, baseUrl, manifestJson, manifest);
+            log.info("Subway: server needs {} of {} artifacts", needed.size(), manifest.size());
 
-            HttpRequest.Builder negotiateBuilder = HttpRequest.newBuilder()
-                    .uri(URI.create(baseUrl + "/api/v2/negotiate"))
-                    .header("Content-Type", "application/json");
-            if (config.token() != null) {
-                negotiateBuilder.header("Authorization", "Bearer " + config.token());
-            }
-            HttpRequest negotiateReq = negotiateBuilder
-                    .POST(HttpRequest.BodyPublishers.ofString(manifestJson.toString()))
-                    .build();
-            HttpResponse<String> negotiateResp = client.send(negotiateReq,
-                    HttpResponse.BodyHandlers.ofString());
-            if (negotiateResp.statusCode() != 200) {
-                log.warn("Async REST negotiate failed: {}", negotiateResp.body());
-                return -1;
-            }
-
-            String neededJson = negotiateResp.body();
-            Set<String> needed = new HashSet<>();
-            if (neededJson.contains("\"needAll\":true")) {
-                for (ManifestEntry e : manifest) {
-                    needed.add(e.getPath());
-                }
-            } else {
-                int idx = neededJson.indexOf("\"needed\"");
-                if (idx >= 0) {
-                    int arrStart = neededJson.indexOf("[", idx);
-                    int arrEnd = neededJson.indexOf("]", arrStart);
-                    if (arrStart >= 0 && arrEnd >= 0) {
-                        String arr = neededJson.substring(arrStart + 1, arrEnd);
-                        for (String part : arr.split(",")) {
-                            String trimmed = part.trim();
-                            if (trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
-                                needed.add(trimmed.substring(1, trimmed.length() - 1));
-                            }
-                        }
-                    }
-                }
-            }
-            log.info("Async REST: server needs {} files", needed.size());
-
-            // Phase 2: Single chunked request via Vert.x HttpClient
             String[] hostPort = config.serverTarget().split(":");
             String host = hostPort[0];
             int port = hostPort.length > 1 ? Integer.parseInt(hostPort[1]) : 80;
 
-            io.vertx.core.Vertx vertx = io.vertx.core.Vertx.vertx();
-            try {
-                io.vertx.core.http.HttpClientRequest request = vertx.createHttpClient()
-                        .request(io.vertx.core.http.HttpMethod.POST, port, host,
-                                "/api/v2/upload-async?releaseId=" + releaseId)
-                        .toCompletionStage().toCompletableFuture().join();
+            while (!needed.isEmpty()) {
+                restUpload(store, host, port, releaseId, needed);
 
-                request.setChunked(true);
-                request.putHeader("Content-Type", "application/octet-stream");
-                if (config.token() != null) {
-                    request.putHeader("Authorization", "Bearer " + config.token());
+                Set<String> stillNeeded = restNegotiate(client, baseUrl, manifestJson, manifest);
+                if (stillNeeded.size() >= needed.size()) {
+                    throw new PublishFailedException(
+                            "Upload made no progress: server still needs " + stillNeeded.size() + " artifacts");
                 }
-
-                CompletableFuture<String> responseFuture = request.response()
-                        .compose(resp -> resp.body())
-                        .map(buf -> buf.toString())
-                        .toCompletionStage().toCompletableFuture();
-
-                for (Artifact artifact : store.artifacts()) {
-                    String path = artifactPath(artifact);
-                    if (!needed.contains(path)) {
-                        continue;
-                    }
-                    try (InputStream is = store.artifactContent(artifact).orElseThrow()) {
-                        byte[] pathBytes = path.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                        byte[] content = is.readAllBytes();
-                        io.vertx.core.buffer.Buffer frame = io.vertx.core.buffer.Buffer.buffer(
-                                2 + pathBytes.length + 4 + content.length);
-                        frame.appendUnsignedShort(pathBytes.length);
-                        frame.appendBytes(pathBytes);
-                        frame.appendInt(content.length);
-                        frame.appendBytes(content);
-                        request.write(frame);
-                    }
+                needed = stillNeeded;
+                if (!needed.isEmpty()) {
+                    log.info("Subway: {} artifacts still needed, retrying", needed.size());
                 }
-
-                for (Metadata metadata : store.metadata()) {
-                    String path = metadataPath(metadata);
-                    if (!needed.contains(path)) {
-                        continue;
-                    }
-                    try (InputStream is = store.metadataContent(metadata).orElseThrow()) {
-                        byte[] pathBytes = path.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                        byte[] content = is.readAllBytes();
-                        io.vertx.core.buffer.Buffer frame = io.vertx.core.buffer.Buffer.buffer(
-                                2 + pathBytes.length + 4 + content.length);
-                        frame.appendUnsignedShort(pathBytes.length);
-                        frame.appendBytes(pathBytes);
-                        frame.appendInt(content.length);
-                        frame.appendBytes(content);
-                        request.write(frame);
-                    }
-                }
-
-                request.end();
-
-                String uploadBody = responseFuture.join();
-                log.info("Async REST upload response: {}", uploadBody);
-            } finally {
-                vertx.close().toCompletionStage().toCompletableFuture().join();
             }
 
-            // Phase 3: Commit (JDK client)
-            String commitJson = "{\"releaseId\":\"" + releaseId + "\"}";
-            HttpRequest.Builder commitBuilder = HttpRequest.newBuilder()
-                    .uri(URI.create(baseUrl + "/api/v2/commit"))
-                    .header("Content-Type", "application/json");
-            if (config.token() != null) {
-                commitBuilder.header("Authorization", "Bearer " + config.token());
-            }
-            HttpRequest commitReq = commitBuilder
-                    .POST(HttpRequest.BodyPublishers.ofString(commitJson))
-                    .build();
-            HttpResponse<String> commitResp = client.send(commitReq,
-                    HttpResponse.BodyHandlers.ofString());
+            restCommit(client, baseUrl, releaseId);
 
-            double totalSeconds = (System.nanoTime() - startNanos) / 1_000_000_000.0;
-            log.info("Async REST commit response: {} (total client time: {}s)",
-                    commitResp.body(), String.format("%.1f", totalSeconds));
-            return totalSeconds;
+            return (System.nanoTime() - startNanos) / 1_000_000_000.0;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IOException("Async REST benchmark interrupted", e);
+            throw new IOException("Subway publish interrupted", e);
         }
+    }
+
+    private String buildManifestJson(String releaseId, List<ManifestEntry> manifest) {
+        StringBuilder json = new StringBuilder("{\"releaseId\":\"").append(releaseId)
+                .append("\",\"entries\":[");
+        for (int i = 0; i < manifest.size(); i++) {
+            ManifestEntry e = manifest.get(i);
+            if (i > 0) json.append(",");
+            json.append(String.format(
+                    "{\"path\":\"%s\",\"size\":%d,\"sha256\":\"%s\"}",
+                    e.getPath(), e.getSize(), e.getSha256()));
+        }
+        json.append("]}");
+        return json.toString();
+    }
+
+    private HttpRequest.Builder authenticatedRequest(URI uri) {
+        HttpRequest.Builder builder = HttpRequest.newBuilder().uri(uri);
+        if (config.token() != null) {
+            builder.header("Authorization", "Bearer " + config.token());
+        }
+        return builder;
+    }
+
+    private Set<String> restNegotiate(HttpClient client, String baseUrl,
+            String manifestJson, List<ManifestEntry> manifest)
+            throws IOException, InterruptedException {
+        HttpRequest req = authenticatedRequest(URI.create(baseUrl + "/api/v2/negotiate"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(manifestJson))
+                .build();
+        HttpResponse<String> resp = client.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200) {
+            throw new PublishFailedException("Negotiate failed (HTTP " + resp.statusCode() + "): " + resp.body());
+        }
+
+        String body = resp.body();
+        Set<String> needed = new HashSet<>();
+        if (body.contains("\"needAll\":true")) {
+            for (ManifestEntry e : manifest) {
+                needed.add(e.getPath());
+            }
+        } else {
+            int idx = body.indexOf("\"needed\"");
+            if (idx >= 0) {
+                int arrStart = body.indexOf("[", idx);
+                int arrEnd = body.indexOf("]", arrStart);
+                if (arrStart >= 0 && arrEnd >= 0) {
+                    String arr = body.substring(arrStart + 1, arrEnd);
+                    for (String part : arr.split(",")) {
+                        String trimmed = part.trim();
+                        if (trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
+                            needed.add(trimmed.substring(1, trimmed.length() - 1));
+                        }
+                    }
+                }
+            }
+        }
+        return needed;
+    }
+
+    private void restUpload(ArtifactStore store, String host, int port,
+            String releaseId, Set<String> needed) throws IOException {
+        io.vertx.core.Vertx vertx = io.vertx.core.Vertx.vertx();
+        try {
+            io.vertx.core.http.HttpClientRequest request = vertx.createHttpClient()
+                    .request(io.vertx.core.http.HttpMethod.POST, port, host,
+                            "/api/v2/upload-async?releaseId=" + releaseId)
+                    .toCompletionStage().toCompletableFuture().join();
+
+            request.setChunked(true);
+            request.putHeader("Content-Type", "application/octet-stream");
+            if (config.token() != null) {
+                request.putHeader("Authorization", "Bearer " + config.token());
+            }
+
+            CompletableFuture<String> responseFuture = request.response()
+                    .compose(resp -> resp.body())
+                    .map(buf -> buf.toString())
+                    .toCompletionStage().toCompletableFuture();
+
+            for (Artifact artifact : store.artifacts()) {
+                String path = artifactPath(artifact);
+                if (!needed.contains(path)) {
+                    continue;
+                }
+                try (InputStream is = store.artifactContent(artifact).orElseThrow()) {
+                    request.write(buildFrame(path, is.readAllBytes()));
+                }
+            }
+
+            for (Metadata metadata : store.metadata()) {
+                String path = metadataPath(metadata);
+                if (!needed.contains(path)) {
+                    continue;
+                }
+                try (InputStream is = store.metadataContent(metadata).orElseThrow()) {
+                    request.write(buildFrame(path, is.readAllBytes()));
+                }
+            }
+
+            request.end();
+
+            String uploadBody = responseFuture.join();
+            log.info("Subway: upload response: {}", uploadBody);
+        } finally {
+            vertx.close().toCompletionStage().toCompletableFuture().join();
+        }
+    }
+
+    private static io.vertx.core.buffer.Buffer buildFrame(String path, byte[] content) {
+        byte[] pathBytes = path.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        io.vertx.core.buffer.Buffer frame = io.vertx.core.buffer.Buffer.buffer(
+                2 + pathBytes.length + 4 + content.length);
+        frame.appendUnsignedShort(pathBytes.length);
+        frame.appendBytes(pathBytes);
+        frame.appendInt(content.length);
+        frame.appendBytes(content);
+        return frame;
+    }
+
+    private void restCommit(HttpClient client, String baseUrl, String releaseId)
+            throws IOException, InterruptedException {
+        String commitJson = "{\"releaseId\":\"" + releaseId + "\"}";
+        HttpRequest req = authenticatedRequest(URI.create(baseUrl + "/api/v2/commit"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(commitJson))
+                .build();
+        HttpResponse<String> resp = client.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200) {
+            throw new PublishFailedException("Commit failed (HTTP " + resp.statusCode() + "): " + resp.body());
+        }
+        log.info("Subway: commit response: {}", resp.body());
     }
 
     static String artifactPath(Artifact artifact) {

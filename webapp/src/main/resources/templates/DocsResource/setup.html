@@ -1,0 +1,128 @@
+{#include main}
+{#title}Project Setup - Subway{/title}
+<h1>Publishing to Subway</h1>
+<p class="lead">Configure any Maven project to publish artifacts to this Subway instance.</p>
+
+<div class="card mb-4">
+    <div class="card-header"><h5 class="mb-0">1. Add the core extension</h5></div>
+    <div class="card-body">
+        <p>In your project's <code>.mvn/extensions.xml</code>, add the Subway extension (which bundles <a href="https://github.com/maveniverse/njord">Njord</a>):</p>
+        <pre><code>&lt;extensions&gt;
+    &lt;extension&gt;
+        &lt;groupId&gt;io.quarkus.subway&lt;/groupId&gt;
+        &lt;artifactId&gt;subway-njord-extension&lt;/artifactId&gt;
+        &lt;version&gt;1.0.0-SNAPSHOT&lt;/version&gt;
+    &lt;/extension&gt;
+&lt;/extensions&gt;</code></pre>
+        <p class="text-muted mb-0">If you already have a standalone Njord extension, replace it — this one includes Njord.</p>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><h5 class="mb-0">2. Add the Njord plugin</h5></div>
+    <div class="card-body">
+        <p>In your <code>pom.xml</code> (or <code>pluginManagement</code> for multi-module projects), add the Njord plugin with the Subway transport:</p>
+        <pre><code>&lt;build&gt;
+    &lt;plugins&gt;
+        &lt;plugin&gt;
+            &lt;groupId&gt;eu.maveniverse.maven.plugins&lt;/groupId&gt;
+            &lt;artifactId&gt;njord&lt;/artifactId&gt;
+            &lt;version&gt;0.9.9&lt;/version&gt;
+            &lt;dependencies&gt;
+                &lt;dependency&gt;
+                    &lt;groupId&gt;io.quarkus.subway&lt;/groupId&gt;
+                    &lt;artifactId&gt;subway-maven-transport&lt;/artifactId&gt;
+                    &lt;version&gt;1.0.0-SNAPSHOT&lt;/version&gt;
+                &lt;/dependency&gt;
+            &lt;/dependencies&gt;
+        &lt;/plugin&gt;
+    &lt;/plugins&gt;
+&lt;/build&gt;</code></pre>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><h5 class="mb-0">3. Configure Njord properties</h5></div>
+    <div class="card-body">
+        <p>Create <code>.mvn/njord.properties</code> in your project root. These properties tell Njord to intercept <code>mvn deploy</code> and publish through Subway:</p>
+        <pre><code>njord.releaseUrl=njord:
+njord.snapshotUrl=njord:
+njord.autoPublish=true
+njord.publisher=subway
+njord.publisher.subway.serverTarget=localhost:8080</code></pre>
+        <p>Set <code>serverTarget</code> to the host and port of your Subway server.</p>
+
+        <h6 class="mt-4">Property reference</h6>
+        <table class="table table-sm">
+            <thead>
+                <tr><th>Property</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>njord.releaseUrl</code></td><td>Set to <code>njord:</code> to redirect release deploys to a local Njord store</td></tr>
+                <tr><td><code>njord.snapshotUrl</code></td><td>Set to <code>njord:</code> to redirect snapshot deploys to a local Njord store</td></tr>
+                <tr><td><code>njord.autoPublish</code></td><td>When <code>true</code>, automatically publish after deploy completes</td></tr>
+                <tr><td><code>njord.publisher</code></td><td>Publisher name — set to <code>subway</code></td></tr>
+                <tr><td><code>njord.publisher.subway.serverTarget</code></td><td>Subway server address in <code>host:port</code> form</td></tr>
+                <tr><td><code>njord.publisher.subway.token</code></td><td>PAT for authentication (prefer <code>settings.xml</code> instead)</td></tr>
+                <tr><td><code>njord.publisher.subway.benchmarks</code></td><td>When <code>true</code>, run all upload strategies and log timing</td></tr>
+            </tbody>
+        </table>
+
+        <p class="text-muted mb-0">All properties can also be passed as <code>-D</code> flags on the command line. Command-line flags override <code>njord.properties</code>.</p>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><h5 class="mb-0">4. Authenticate</h5></div>
+    <div class="card-body">
+        <p>Create a Personal Access Token from <a href="{uri:AccountResource.security()}">Account &gt; Security Settings</a>, then add it to <code>~/.m2/settings.xml</code>:</p>
+        <pre><code>&lt;settings&gt;
+    &lt;servers&gt;
+        &lt;server&gt;
+            &lt;id&gt;subway&lt;/id&gt;
+            &lt;password&gt;sbwy_YOUR_TOKEN_HERE&lt;/password&gt;
+        &lt;/server&gt;
+    &lt;/servers&gt;
+&lt;/settings&gt;</code></pre>
+        <p class="text-muted mb-0">This follows the same pattern as Maven Central tokens. The password can be <a href="https://maven.apache.org/guides/mini/guide-encryption.html">encrypted</a> with <code>mvn --encrypt-password</code>. Alternatively, pass the token on the command line with <code>-Dnjord.publisher.subway.token=sbwy_...</code>.</p>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><h5 class="mb-0">5. Publish</h5></div>
+    <div class="card-body">
+        <p>With the extension, plugin, and properties in place, publishing is just:</p>
+        <pre><code>mvn deploy</code></pre>
+        <p>Njord intercepts the deploy, stages artifacts locally, then publishes them to Subway using the negotiate/upload/commit protocol. If the connection drops mid-upload, re-run the same command — the server remembers what it already received.</p>
+
+        <h6 class="mt-4">Without <code>njord.properties</code></h6>
+        <p>If you prefer not to add a properties file, pass everything on the command line:</p>
+        <pre><code>mvn deploy -DskipTests \
+    -Dnjord.releaseUrl=njord: \
+    -Dnjord.snapshotUrl=njord: \
+    -Dnjord.autoPublish=true \
+    -Dnjord.publisher=subway \
+    -Dnjord.publisher.subway.serverTarget=localhost:8080 \
+    -Dnjord.publisher.subway.token=sbwy_YOUR_TOKEN_HERE</code></pre>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><h5 class="mb-0">Troubleshooting</h5></div>
+    <div class="card-body">
+        <dl>
+            <dt><code>ArtifactStore name was not specified nor could be found</code></dt>
+            <dd>You used <code>mvn install</code> instead of <code>mvn deploy</code>. Njord only stages artifacts during the deploy lifecycle.</dd>
+
+            <dt><code>Unknown template: ...</code></dt>
+            <dd>The value of <code>njord.releaseUrl</code> or <code>njord.snapshotUrl</code> must be exactly <code>njord:</code> (with nothing after the colon).</dd>
+
+            <dt><code>Missing or invalid Authorization header</code></dt>
+            <dd>Your token is missing or incorrect. Check <code>settings.xml</code> uses server ID <code>subway</code>, or pass <code>-Dnjord.publisher.subway.token=...</code>.</dd>
+
+            <dt>Deploy fails with <code>405 Not Allowed</code> from a remote repository</dt>
+            <dd>Njord didn't intercept the deploy. Check that both <code>njord.releaseUrl</code> and <code>njord.snapshotUrl</code> are set — missing the one that matches your project's version (SNAPSHOT vs release) will cause Maven to deploy directly to the original repository.</dd>
+        </dl>
+    </div>
+</div>
+{/include}

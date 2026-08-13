@@ -157,16 +157,7 @@ The corresponding client-side benchmark methods are in `AlternativeBenchmarks.ja
 
 ### maven-transport
 
-A [Njord](https://github.com/maveniverse/njord) publisher that plugs into the existing Maven extension infrastructure. It implements `ArtifactStorePublisherSupport` and is discovered via Sisu (`@Named("subway")`). No changes to any `pom.xml` are needed in consuming projects — just add this artifact to `.mvn/extensions.xml` alongside Njord.
-
-Usage:
-```bash
-mvn njord:publish -Dpublisher=subway \
-    -Dnjord.publisher.subway.serverTarget=repo.quarkus.io:9090 \
-    -Dnjord.publisher.subway.token=sbwy_YOUR_TOKEN_HERE
-```
-
-The token is a Personal Access Token created from the web UI (Account > Security Settings). It is sent as an `Authorization: Bearer` header on all REST API requests.
+A [Njord](https://github.com/maveniverse/njord) publisher that plugs into the existing Maven extension infrastructure. It implements `ArtifactStorePublisherSupport` and is discovered via Sisu (`@Named("subway")`). The transport uses the async Vert.x REST path (negotiate/upload/commit) for all publishing. A benchmark mode (`-Dnjord.publisher.subway.benchmarks=true`) runs all upload strategies and logs timing comparisons.
 
 ### Tests
 
@@ -185,7 +176,7 @@ The token is a Personal Access Token created from the web UI (Account > Security
 | Binary frame protocol, not ZIP | Simpler parsing, no compression overhead on pre-compressed JARs, easier incremental parsing on the event loop |
 | Negotiate/upload/commit protocol | Resumable by design — each retry uploads strictly less data, guaranteeing convergence |
 | SHA-256 checksums in manifest | Server validates integrity without trusting the transport; corrupted files stay in the "needed" list automatically |
-| Njord publisher, not a standalone tool | Zero pom.xml changes in consuming projects; reuses Njord's local staging, artifact store API, and `mvn njord:publish` workflow |
+| Njord publisher, not a standalone tool | Zero pom.xml changes in consuming projects; reuses Njord's local staging, artifact store API, and `mvn deploy` workflow |
 | `@IfBuildProfile("benchmarks")` for alternatives | Code compiles in every build (catches regressions) but doesn't bloat the default deployment |
 | Quarkus Renarde for the server | Server-rendered UI for browsing/managing the repository; Renarde provides controllers + Qute templates on top of Quarkus |
 | PostgreSQL + Hibernate ORM Panache | Metadata storage for releases, artifacts, staging state; Panache for concise entity code |
@@ -193,23 +184,14 @@ The token is a Personal Access Token created from the web UI (Account > Security
 
 ## Configuring a Project to Use Subway
 
-Two things are needed: the Njord + Subway core extension in `.mvn/extensions.xml`, and the njord plugin with the subway transport on its classpath.
+Three things are needed: the core extension, the Njord plugin, and Njord properties. The Subway web UI also has a [setup guide](/docs/setup) with troubleshooting tips.
 
 ### 1. Add the core extension
 
-In your project's `.mvn/extensions.xml`, replace the standalone Njord extension with the bundled subway extension (which includes Njord):
+In your project's `.mvn/extensions.xml`:
 
 ```xml
-<!-- .mvn/extensions.xml -->
 <extensions>
-    <!-- Remove or replace the standalone Njord extension: -->
-    <!-- <extension>
-        <groupId>eu.maveniverse.maven.njord</groupId>
-        <artifactId>extension3</artifactId>
-        <version>0.9.9</version>
-    </extension> -->
-
-    <!-- Use the subway extension instead (bundles Njord + Subway publisher): -->
     <extension>
         <groupId>io.quarkus.subway</groupId>
         <artifactId>subway-njord-extension</artifactId>
@@ -218,9 +200,11 @@ In your project's `.mvn/extensions.xml`, replace the standalone Njord extension 
 </extensions>
 ```
 
-### 2. Add the njord plugin with the subway transport
+If you have a standalone Njord extension, replace it — this one includes Njord.
 
-In your project's `pom.xml`, add the njord plugin with `subway-maven-transport` as a dependency. This makes the `subway` publisher available to `njord:publish`:
+### 2. Add the Njord plugin
+
+In your project's `pom.xml`, add the Njord plugin with the Subway transport:
 
 ```xml
 <build>
@@ -243,11 +227,37 @@ In your project's `pom.xml`, add the njord plugin with `subway-maven-transport` 
 
 If your project uses `pluginManagement`, add it there too so child modules inherit the configuration.
 
-### 3. Authentication
+### 3. Configure Njord properties
+
+Create `.mvn/njord.properties` in your project root:
+
+```properties
+njord.releaseUrl=njord:
+njord.snapshotUrl=njord:
+njord.autoPublish=true
+njord.publisher=subway
+njord.publisher.subway.serverTarget=localhost:8080
+```
+
+These tell Njord to intercept `mvn deploy`, stage artifacts locally, then publish them to Subway automatically. Set `serverTarget` to your Subway server's host and port.
+
+All properties can also be passed as `-D` flags on the command line. Command-line flags take precedence over `njord.properties`.
+
+#### Property reference
+
+| Property | Description |
+|----------|-------------|
+| `njord.releaseUrl` | Set to `njord:` to redirect release deploys to a local Njord store |
+| `njord.snapshotUrl` | Set to `njord:` to redirect snapshot deploys to a local Njord store |
+| `njord.autoPublish` | When `true`, automatically publish after deploy completes |
+| `njord.publisher` | Publisher name — set to `subway` |
+| `njord.publisher.subway.serverTarget` | Subway server address in `host:port` form |
+| `njord.publisher.subway.token` | PAT for authentication (prefer `settings.xml` instead) |
+| `njord.publisher.subway.benchmarks` | When `true`, run all upload strategies and log timing |
+
+### 4. Authenticate
 
 Create a Personal Access Token (PAT) from the Subway web UI under Account > Security Settings. The raw token is shown once at creation time — copy it immediately.
-
-You can provide the token in `~/.m2/settings.xml` (recommended) or as a command-line property.
 
 **Option A: settings.xml (recommended)**
 
@@ -272,14 +282,27 @@ This follows the same pattern as Maven Central tokens. The password can be [encr
 
 The command-line property takes precedence over settings.xml if both are set.
 
-### 4. Publish
+### 5. Publish
+
+With the extension, plugin, properties, and token in place:
 
 ```bash
-mvn njord:publish -Dpublisher=subway \
-    -Dnjord.publisher.subway.serverTarget=repo.quarkus.io:9090
+mvn deploy
 ```
 
-No other changes to any `pom.xml` are needed — no deploy plugin configuration, no distribution management, no repository declarations. The subway transport handles everything.
+That's it. Njord intercepts the deploy, stages artifacts locally, then publishes them to Subway. If the connection drops mid-upload, re-run the same command — the server remembers what it already received and only the remainder gets re-sent.
+
+Without `njord.properties`, pass everything on the command line:
+
+```bash
+mvn deploy -DskipTests \
+    -Dnjord.releaseUrl=njord: \
+    -Dnjord.snapshotUrl=njord: \
+    -Dnjord.autoPublish=true \
+    -Dnjord.publisher=subway \
+    -Dnjord.publisher.subway.serverTarget=localhost:8080 \
+    -Dnjord.publisher.subway.token=sbwy_YOUR_TOKEN_HERE
+```
 
 ## Building
 

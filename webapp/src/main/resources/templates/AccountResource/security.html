@@ -3,14 +3,38 @@
 <h1>Security Settings</h1>
 
 {#if flash:newToken}
-<div class="alert alert-success alert-dismissible fade show" role="alert">
+<div class="alert alert-success fade show" role="alert">
     <strong>Token created!</strong> Copy this token now — you won't see it again.
     <div class="mt-2 d-flex align-items-center gap-2">
         <code id="newToken">{flash:newToken}</code>
         <button type="button" class="btn btn-sm btn-outline-success" id="copyTokenBtn"
                 onclick="navigator.clipboard.writeText(document.getElementById('newToken').textContent).then(() => { const b = this; b.textContent = 'Copied!'; setTimeout(() => b.textContent = 'Copy', 2000); })">Copy</button>
     </div>
-    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+
+    <hr>
+    <h6>Quick start</h6>
+    <p class="mb-1">Pass the token on the command line:</p>
+    <div class="d-flex align-items-start gap-2">
+        <pre class="bg-dark text-light p-2 rounded flex-grow-1 mb-0" id="cmdSample"><code>mvn deploy -Dnjord.publisher.subway.token={flash:newToken}</code></pre>
+        <button type="button" class="btn btn-sm btn-outline-light mt-1"
+                onclick="navigator.clipboard.writeText(document.getElementById('cmdSample').textContent).then(() => { const b = this; b.textContent = 'Copied!'; setTimeout(() => b.textContent = 'Copy', 2000); })">Copy</button>
+    </div>
+
+    <p class="mt-3 mb-1">Or add it to <code>~/.m2/settings.xml</code> (recommended):</p>
+    <div class="d-flex align-items-start gap-2">
+        <pre class="bg-dark text-light p-2 rounded flex-grow-1 mb-0" id="xmlSample"><code>&lt;settings&gt;
+    &lt;servers&gt;
+        &lt;server&gt;
+            &lt;id&gt;subway&lt;/id&gt;
+            &lt;password&gt;{flash:newToken}&lt;/password&gt;
+        &lt;/server&gt;
+    &lt;/servers&gt;
+&lt;/settings&gt;</code></pre>
+        <button type="button" class="btn btn-sm btn-outline-light mt-1"
+                onclick="navigator.clipboard.writeText(document.getElementById('xmlSample').textContent).then(() => { const b = this; b.textContent = 'Copied!'; setTimeout(() => b.textContent = 'Copy', 2000); })">Copy</button>
+    </div>
+
+    <p class="mt-3 mb-0"><a href="{uri:DocsResource.setup()}">Full setup guide</a> — how to configure your project's <code>extensions.xml</code>, plugin, and Njord properties.</p>
 </div>
 {/if}
 
