@@ -1,5 +1,8 @@
 package rest;
 
+import java.nio.charset.StandardCharsets;
+import java.sql.Blob;
+import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -12,7 +15,9 @@ import io.quarkus.qute.CheckedTemplate;
 import io.quarkus.qute.TemplateInstance;
 import io.quarkus.security.Authenticated;
 
+import jakarta.transaction.Transactional;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.core.Response;
 
 import model.StagingFile;
 import model.StagingRepository;
@@ -42,6 +47,10 @@ public class UploadsResource extends ControllerWithUser<User> {
 
         public static native TemplateInstance detail(User user, UploadSummary upload,
                 List<DirectoryEntry> entries, List<BreadcrumbEntry> breadcrumbs);
+
+        public static native TemplateInstance viewFile(User user, UploadSummary upload,
+                String filePath, String fileName, String content, boolean viewable,
+                long fileSize, List<BreadcrumbEntry> breadcrumbs, String parentPath);
     }
 
     public TemplateInstance list() {
@@ -64,6 +73,61 @@ public class UploadsResource extends ControllerWithUser<User> {
     @Path("/{id}/{path:.+}")
     public TemplateInstance browse(@RestPath long id, @RestPath String path) {
         return browseInternal(id, path);
+    }
+
+    @Transactional
+    @Path("/{id}/view/{filePath:.+}")
+    public TemplateInstance viewFile(@RestPath long id, @RestPath String filePath) {
+        StagingRepository repo = StagingRepository.findById(id);
+        if (repo == null || !repo.user.id.equals(getUser().id)) {
+            list();
+        }
+
+        StagingFile file = StagingFile.findByRepositoryAndPath(repo, filePath);
+        if (file == null || file.receivedAt == null) {
+            detail(id);
+        }
+
+        boolean viewable = isTextFile(filePath);
+        String content = null;
+        if (viewable && file.content != null) {
+            content = new String(readBlob(file.content), StandardCharsets.UTF_8);
+        }
+
+        String fileName = filePath.substring(filePath.lastIndexOf('/') + 1);
+        String parentPath = filePath.contains("/") ? filePath.substring(0, filePath.lastIndexOf('/')) : "";
+
+        List<BreadcrumbEntry> breadcrumbs = buildBreadcrumbs(filePath);
+
+        List<StagingFile> receivedFiles = StagingFile.findByRepository(repo).stream()
+                .filter(f -> f.receivedAt != null).toList();
+        long totalSize = receivedFiles.stream().mapToLong(f -> f.size).sum();
+        UploadSummary summary = new UploadSummary(repo.id, repo.releaseId, repo.createdAt,
+                repo.deployedAt, repo.originIp, repo.status.name(), receivedFiles.size(), totalSize);
+
+        return Templates.viewFile(getUser(), summary, filePath, fileName, content, viewable,
+                file.size, breadcrumbs, parentPath);
+    }
+
+    @Transactional
+    @Path("/{id}/raw/{filePath:.+}")
+    public Response raw(@RestPath long id, @RestPath String filePath) {
+        StagingRepository repo = StagingRepository.findById(id);
+        if (repo == null || !repo.user.id.equals(getUser().id)) {
+            return Response.status(Response.Status.NOT_FOUND).build();
+        }
+
+        StagingFile file = StagingFile.findByRepositoryAndPath(repo, filePath);
+        if (file == null || file.receivedAt == null || file.content == null) {
+            return Response.status(Response.Status.NOT_FOUND).build();
+        }
+
+        byte[] bytes = readBlob(file.content);
+        String fileName = filePath.substring(filePath.lastIndexOf('/') + 1);
+        return Response.ok(bytes)
+                .header("Content-Disposition", "attachment; filename=\"" + fileName + "\"")
+                .header("Content-Type", "application/octet-stream")
+                .build();
     }
 
     private TemplateInstance browseInternal(long id, String path) {
@@ -98,7 +162,7 @@ public class UploadsResource extends ControllerWithUser<User> {
                     entries.add(new DirectoryEntry(dirName, fullDirPath, true, null, null, null));
                 }
             } else {
-                entries.add(new DirectoryEntry(relativePath, null, false, file.size, file.sha256, file.receivedAt));
+                entries.add(new DirectoryEntry(relativePath, file.path, false, file.size, file.sha256, file.receivedAt));
             }
         }
 
@@ -106,10 +170,20 @@ public class UploadsResource extends ControllerWithUser<User> {
         entries.sort(Comparator.comparing((DirectoryEntry e) -> !e.directory())
                 .thenComparing(DirectoryEntry::name));
 
+        List<BreadcrumbEntry> breadcrumbs = buildBreadcrumbs(
+                prefix.endsWith("/") ? prefix.substring(0, prefix.length() - 1) : prefix);
+
+        long totalSize = receivedFiles.stream().mapToLong(f -> f.size).sum();
+        UploadSummary summary = new UploadSummary(repo.id, repo.releaseId, repo.createdAt,
+                repo.deployedAt, repo.originIp, repo.status.name(), receivedFiles.size(), totalSize);
+
+        return Templates.detail(getUser(), summary, entries, breadcrumbs);
+    }
+
+    private List<BreadcrumbEntry> buildBreadcrumbs(String path) {
         List<BreadcrumbEntry> breadcrumbs = new ArrayList<>();
-        if (!prefix.isEmpty()) {
-            String cleanPrefix = prefix.endsWith("/") ? prefix.substring(0, prefix.length() - 1) : prefix;
-            String[] parts = cleanPrefix.split("/");
+        if (path != null && !path.isEmpty()) {
+            String[] parts = path.split("/");
             StringBuilder pathBuilder = new StringBuilder();
             for (String part : parts) {
                 if (!pathBuilder.isEmpty()) {
@@ -119,11 +193,23 @@ public class UploadsResource extends ControllerWithUser<User> {
                 breadcrumbs.add(new BreadcrumbEntry(part, pathBuilder.toString()));
             }
         }
+        return breadcrumbs;
+    }
 
-        long totalSize = receivedFiles.stream().mapToLong(f -> f.size).sum();
-        UploadSummary summary = new UploadSummary(repo.id, repo.releaseId, repo.createdAt,
-                repo.deployedAt, repo.originIp, repo.status.name(), receivedFiles.size(), totalSize);
+    private static boolean isTextFile(String path) {
+        String lower = path.toLowerCase();
+        return lower.endsWith(".pom") || lower.endsWith(".xml") || lower.endsWith(".properties")
+                || lower.endsWith(".txt") || lower.endsWith(".md") || lower.endsWith(".json")
+                || lower.endsWith(".yaml") || lower.endsWith(".yml") || lower.endsWith(".module")
+                || lower.endsWith(".asc") || lower.endsWith(".sha1") || lower.endsWith(".sha256")
+                || lower.endsWith(".sha512") || lower.endsWith(".md5");
+    }
 
-        return Templates.detail(getUser(), summary, entries, breadcrumbs);
+    private static byte[] readBlob(Blob blob) {
+        try {
+            return blob.getBytes(1, (int) blob.length());
+        } catch (SQLException e) {
+            throw new RuntimeException(e);
+        }
     }
 }

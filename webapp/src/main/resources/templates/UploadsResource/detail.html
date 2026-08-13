@@ -43,6 +43,7 @@
             <th>Size</th>
             <th>SHA-256</th>
             <th>Received</th>
+            <th></th>
         </tr>
     </thead>
     <tbody>
@@ -53,11 +54,13 @@
             <td></td>
             <td></td>
             <td></td>
+            <td></td>
             {#else}
-            <td>{entry.name}</td>
+            <td><a href="/uploads/{upload.id}/view/{entry.fullPath}">{entry.name}</a></td>
             <td>{entry.size.humanSize()}</td>
             <td><code title="{entry.sha256}">{entry.sha256.substring(0, 12)}...</code></td>
             <td>{entry.receivedAt.format()}</td>
+            <td><a href="/uploads/{upload.id}/raw/{entry.fullPath}" class="btn btn-sm btn-outline-secondary">Download</a></td>
             {/if}
         </tr>
         {/for}

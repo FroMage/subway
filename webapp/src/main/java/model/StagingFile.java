@@ -35,6 +35,10 @@ public class StagingFile extends PanacheEntity {
         return find("stagingRepository", repo).list();
     }
 
+    public static StagingFile findByRepositoryAndPath(StagingRepository repo, String path) {
+        return find("stagingRepository = ?1 and path = ?2", repo, path).firstResult();
+    }
+
     public static long countReceivedByRepository(StagingRepository repo) {
         return count("stagingRepository = ?1 and receivedAt is not null", repo);
     }

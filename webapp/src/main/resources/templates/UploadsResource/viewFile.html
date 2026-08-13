@@ -1,0 +1,40 @@
+{#include main}
+{#title}{fileName} - Subway{/title}
+
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="/uploads/{upload.id}">Files</a></li>
+        {#for crumb in breadcrumbs}
+        <li class="breadcrumb-item{#if !crumb_hasNext} active{/if}">
+            {#if crumb_hasNext}<a href="/uploads/{upload.id}/{crumb.path}">{crumb.name}</a>{#else}{crumb.name}{/if}
+        </li>
+        {/for}
+    </ol>
+</nav>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h5 class="mb-0 d-inline">{fileName}</h5>
+        <span class="text-muted ms-2">{fileSize.humanSize()}</span>
+    </div>
+    <a href="/uploads/{upload.id}/raw/{filePath}" class="btn btn-sm btn-outline-secondary">Download</a>
+</div>
+
+{#if viewable}
+<div class="card">
+    <div class="card-body p-0">
+        <pre class="m-0 p-3" style="max-height: 80vh; overflow: auto;"><code>{content}</code></pre>
+    </div>
+</div>
+{#else}
+<div class="alert alert-secondary">
+    Binary file — cannot display in browser.
+</div>
+{/if}
+
+{#if parentPath.isEmpty}
+<a href="/uploads/{upload.id}" class="btn btn-secondary mt-3">Back to folder</a>
+{#else}
+<a href="/uploads/{upload.id}/{parentPath}" class="btn btn-secondary mt-3">Back to folder</a>
+{/if}
+{/include}
