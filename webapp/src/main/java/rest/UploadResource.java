@@ -3,14 +3,14 @@ package rest;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
-import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
+import jakarta.transaction.Transactional;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
@@ -18,6 +18,13 @@ import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 
 import jakarta.inject.Inject;
+
+import io.vertx.ext.web.RoutingContext;
+
+import model.StagingFile;
+import model.StagingRepository;
+import model.StagingRepository.StagingStatus;
+import model.User;
 
 import org.jboss.logging.Logger;
 
@@ -27,7 +34,7 @@ public class UploadResource {
     private static final Logger log = Logger.getLogger(UploadResource.class);
 
     @Inject
-    UploadState state;
+    RoutingContext routingContext;
 
     // --- v2: streaming protocol (negotiate → upload-async → commit) ---
 
@@ -47,63 +54,87 @@ public class UploadResource {
     @Path("/v2/negotiate")
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(MediaType.APPLICATION_JSON)
+    @Transactional
     public NegotiateResponse v2Negotiate(NegotiateRequest request) {
         String releaseId = request.releaseId();
 
-        Map<String, ManifestInfo> indexed = new ConcurrentHashMap<>();
-        for (ManifestInfo entry : request.entries()) {
-            indexed.put(entry.path(), entry);
-        }
-        state.putManifest(releaseId, indexed);
-        state.recordStartTime(releaseId);
+        StagingRepository repo = StagingRepository.findByReleaseId(releaseId);
+        if (repo == null) {
+            User user = routingContext.get("authenticatedUser");
+            String ip = routingContext.get("originIp");
 
-        Set<String> alreadyReceived = state.getReceived(releaseId);
+            repo = new StagingRepository();
+            repo.user = user;
+            repo.releaseId = releaseId;
+            repo.createdAt = LocalDateTime.now();
+            repo.originIp = ip;
+            repo.status = StagingStatus.OPEN;
+            repo.persist();
 
-        if (alreadyReceived.isEmpty()) {
+            for (ManifestInfo entry : request.entries()) {
+                StagingFile sf = new StagingFile();
+                sf.stagingRepository = repo;
+                sf.path = entry.path();
+                sf.size = entry.size();
+                sf.sha256 = entry.sha256();
+                sf.persist();
+            }
+
             log.infof("v2 negotiate: release '%s', %d entries, need all (first upload)",
                     releaseId, request.entries().size());
             return new NegotiateResponse(true, List.of(), 0);
         }
 
+        List<StagingFile> files = StagingFile.findByRepository(repo);
+        int alreadyHave = 0;
         List<String> needed = new ArrayList<>();
-        for (ManifestInfo entry : request.entries()) {
-            if (!alreadyReceived.contains(entry.path())) {
-                needed.add(entry.path());
+        for (StagingFile sf : files) {
+            if (sf.receivedAt != null) {
+                alreadyHave++;
+            } else {
+                needed.add(sf.path);
             }
         }
 
         log.infof("v2 negotiate: release '%s', %d entries, %d needed, %d already have",
-                releaseId, request.entries().size(), needed.size(), alreadyReceived.size());
+                releaseId, files.size(), needed.size(), alreadyHave);
 
-        return new NegotiateResponse(false, needed, alreadyReceived.size());
+        return new NegotiateResponse(false, needed, alreadyHave);
     }
 
     @POST
     @Path("/v2/commit")
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(MediaType.APPLICATION_JSON)
+    @Transactional
     public CommitResponse v2Commit(CommitRequest request) {
         String releaseId = request.releaseId();
-        Map<String, ManifestInfo> manifest = state.getManifest(releaseId);
+        StagingRepository repo = StagingRepository.findByReleaseId(releaseId);
 
-        if (manifest == null) {
-            return new CommitResponse(false, "No manifest for release " + releaseId, List.of());
+        if (repo == null) {
+            return new CommitResponse(false, "No staging repository for release " + releaseId, List.of());
         }
 
-        Set<String> receivedPaths = state.getReceived(releaseId);
+        List<StagingFile> files = StagingFile.findByRepository(repo);
         List<String> missing = new ArrayList<>();
-        for (String path : manifest.keySet()) {
-            if (!receivedPaths.contains(path)) {
-                missing.add(path);
+        long totalBytes = 0;
+        for (StagingFile sf : files) {
+            if (sf.receivedAt == null) {
+                missing.add(sf.path);
+            } else {
+                totalBytes += sf.size;
             }
         }
 
         if (missing.isEmpty()) {
-            long bytes = state.totalBytes(releaseId);
+            repo.status = StagingStatus.DEPLOYED;
+            repo.deployedAt = LocalDateTime.now();
+
             double seconds = Duration.between(
-                    state.getStartTime(releaseId), Instant.now()).toMillis() / 1000.0;
+                    repo.createdAt.atZone(ZoneId.systemDefault()).toInstant(),
+                    repo.deployedAt.atZone(ZoneId.systemDefault()).toInstant()).toMillis() / 1000.0;
             String msg = String.format("v2 upload: %d files, %s in %.1fs",
-                    manifest.size(), humanReadableSize(bytes), seconds);
+                    files.size(), humanReadableSize(totalBytes), seconds);
             log.info(msg);
             return new CommitResponse(true, msg, List.of());
         } else {

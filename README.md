@@ -128,14 +128,13 @@ maven-subway/
 ├── extension/             Maven core extension bundling Njord + Subway
 ├── webapp/                Quarkus Renarde web app — upload server
 │   └── src/main/java/rest/
-│       ├── UploadResource.java            Negotiate + commit endpoints (always active)
-│       ├── AsyncUploadRoute.java          Vert.x async upload route (always active)
-│       ├── UploadState.java               Shared upload state singleton
-│       └── AlternativeUploadResource.java Benchmark-only: ZIP + binary endpoints
+│       ├── UploadResource.java            Negotiate + commit endpoints
+│       ├── AsyncUploadRoute.java          Vert.x async upload route
+│       └── StagingService.java            Transactional file persistence
 └── integration-tests/     Protocol-level tests against a fake gRPC server
 ```
 
-### Active Endpoints (default profile)
+### Endpoints
 
 | Endpoint | Class | Description |
 |----------|-------|-------------|
@@ -143,30 +142,17 @@ maven-subway/
 | `POST /api/v2/upload-async` | `AsyncUploadRoute` | Stream binary frames, non-blocking |
 | `POST /api/v2/commit` | `UploadResource` | Validate and publish |
 
-### Benchmark Endpoints (`-Dquarkus.profile=benchmarks`)
-
-The alternative upload strategies are preserved in `AlternativeUploadResource` and gated by `@IfBuildProfile("benchmarks")`. They compile in every build but are only registered as CDI beans when the benchmarks profile is active. This keeps the default deployment focused on the async path while allowing performance comparisons.
-
-| Endpoint | Strategy |
-|----------|----------|
-| `POST /api/upload-zip` | Buffered ZIP (v1, `byte[]` body) |
-| `POST /api/v2/upload` | Streaming ZIP (STORED, `@Blocking`) |
-| `POST /api/v2/upload-binary` | Binary frames (`@Blocking`) |
-
-The corresponding client-side benchmark methods are in `AlternativeBenchmarks.java` (not called from `doPublish()`).
-
 ### maven-transport
 
 A [Njord](https://github.com/maveniverse/njord) publisher that plugs into the existing Maven extension infrastructure. It implements `ArtifactStorePublisherSupport` and is discovered via Sisu (`@Named("subway")`). The transport uses the async Vert.x REST path (negotiate/upload/commit) for all publishing. A benchmark mode (`-Dnjord.publisher.subway.benchmarks=true`) runs all upload strategies and logs timing comparisons.
 
 ### Tests
 
-| Test class | Profile | Tests | What it covers |
-|------------|---------|-------|----------------|
-| `UploadResourceTest` | default | 10 | Async upload: happy path, checksum rejection, many files, 4 resilience scenarios, 3 auth tests |
-| `AlternativeUploadTest` | benchmarks | 16 | ZIP + binary: protocol flow, edge cases, 8 resilience scenarios, 2 auth tests |
-| `SubwayGrpcServiceTest` | default | — | gRPC negotiate/stream/commit protocol |
-| `SubwayPublishTest` | — | — | End-to-end against `FakeSubwayService` |
+| Test class | Tests | What it covers |
+|------------|-------|----------------|
+| `UploadResourceTest` | 10 | Async upload: happy path, checksum rejection, many files, 4 resilience scenarios, 3 auth tests |
+| `SubwayGrpcServiceTest` | — | gRPC negotiate/stream/commit protocol |
+| `SubwayPublishTest` | — | End-to-end against `FakeSubwayService` |
 
 ## Technical Decisions
 
@@ -177,7 +163,6 @@ A [Njord](https://github.com/maveniverse/njord) publisher that plugs into the ex
 | Negotiate/upload/commit protocol | Resumable by design — each retry uploads strictly less data, guaranteeing convergence |
 | SHA-256 checksums in manifest | Server validates integrity without trusting the transport; corrupted files stay in the "needed" list automatically |
 | Njord publisher, not a standalone tool | Zero pom.xml changes in consuming projects; reuses Njord's local staging, artifact store API, and `mvn deploy` workflow |
-| `@IfBuildProfile("benchmarks")` for alternatives | Code compiles in every build (catches regressions) but doesn't bloat the default deployment |
 | Quarkus Renarde for the server | Server-rendered UI for browsing/managing the repository; Renarde provides controllers + Qute templates on top of Quarkus |
 | PostgreSQL + Hibernate ORM Panache | Metadata storage for releases, artifacts, staging state; Panache for concise entity code |
 | Java 17 target | Matches Maven 3.9.x minimum; Quarkus supports 17+ |

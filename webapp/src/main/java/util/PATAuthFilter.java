@@ -51,5 +51,8 @@ public class PATAuthFilter implements ContainerRequestFilter {
 
         String ip = routingContext.request().remoteAddress().host();
         authService.recordAccess(pat, ip);
+
+        routingContext.put("authenticatedUser", pat.user);
+        routingContext.put("originIp", ip);
     }
 }

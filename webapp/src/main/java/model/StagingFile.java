@@ -1,0 +1,41 @@
+package model;
+
+import java.sql.Blob;
+import java.time.LocalDateTime;
+import java.util.List;
+
+import jakarta.persistence.Entity;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.Lob;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+
+import io.quarkus.hibernate.orm.panache.PanacheEntity;
+
+@Table(name = "staging_file")
+@Entity
+public class StagingFile extends PanacheEntity {
+
+    @ManyToOne(optional = false)
+    @JoinColumn(name = "staging_repository_id")
+    public StagingRepository stagingRepository;
+
+    public String path;
+
+    public long size;
+
+    public String sha256;
+
+    @Lob
+    public Blob content;
+
+    public LocalDateTime receivedAt;
+
+    public static List<StagingFile> findByRepository(StagingRepository repo) {
+        return find("stagingRepository", repo).list();
+    }
+
+    public static long countReceivedByRepository(StagingRepository repo) {
+        return count("stagingRepository = ?1 and receivedAt is not null", repo);
+    }
+}

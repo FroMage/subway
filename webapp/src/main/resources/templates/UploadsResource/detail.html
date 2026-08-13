@@ -1,0 +1,50 @@
+{#include main}
+{#title}Upload Detail - Subway{/title}
+<h1>Upload Detail</h1>
+
+<div class="card mb-4">
+    <div class="card-body">
+        <h5 class="card-title">{upload.releaseId}</h5>
+        <div class="row">
+            <div class="col-md-6">
+                <p>Status: <span class="badge bg-{upload.status == 'DEPLOYED' ? 'success' : 'warning'}">{upload.status}</span></p>
+                <p>Origin IP: {upload.originIp ?: '—'}</p>
+                <p>Created: {upload.createdAt.format()}</p>
+                <p>Deployed: {#if upload.deployedAt}{upload.deployedAt.format()}{#else}—{/if}</p>
+            </div>
+            <div class="col-md-6">
+                <p>Files: {upload.fileCount}</p>
+                <p>Total size: {upload.totalSize.humanSize()}</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<h3>Files</h3>
+{#if files.isEmpty}
+<p class="text-muted">No files received yet.</p>
+{#else}
+<table class="table table-sm" id="filesTable">
+    <thead>
+        <tr>
+            <th>Path</th>
+            <th>Size</th>
+            <th>SHA-256</th>
+            <th>Received</th>
+        </tr>
+    </thead>
+    <tbody>
+        {#for file in files}
+        <tr>
+            <td><code>{file.path}</code></td>
+            <td>{file.size.humanSize()}</td>
+            <td><code title="{file.sha256}">{file.sha256.substring(0, 12)}...</code></td>
+            <td>{file.receivedAt.format()}</td>
+        </tr>
+        {/for}
+    </tbody>
+</table>
+{/if}
+
+<a href="{uri:UploadsResource.list()}" class="btn btn-secondary">Back to uploads</a>
+{/include}

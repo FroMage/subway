@@ -2,7 +2,10 @@ package rest;
 
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 
 import io.vertx.core.buffer.Buffer;
@@ -17,6 +20,8 @@ import io.quarkus.arc.Arc;
 import io.quarkus.arc.ManagedContext;
 
 import model.PersonalAccessToken;
+import model.StagingFile;
+import model.StagingRepository;
 import util.PATAuthService;
 
 import org.jboss.logging.Logger;
@@ -27,10 +32,10 @@ public class AsyncUploadRoute {
     private static final Logger log = Logger.getLogger(AsyncUploadRoute.class);
 
     @Inject
-    UploadState state;
+    PATAuthService authService;
 
     @Inject
-    PATAuthService authService;
+    StagingService stagingService;
 
     void registerRoutes(@Observes Router router) {
         router.post("/api/v2/upload-async")
@@ -65,6 +70,21 @@ public class AsyncUploadRoute {
 
             String ip = rc.request().remoteAddress().host();
             authService.recordAccess(pat, ip);
+
+            rc.put("authenticatedUser", pat.user);
+            rc.put("originIp", ip);
+
+            String releaseId = rc.queryParams().get("releaseId");
+            if (releaseId != null) {
+                StagingRepository repo = StagingRepository.findByReleaseId(releaseId);
+                if (repo != null) {
+                    Map<String, UploadResource.ManifestInfo> manifest = new HashMap<>();
+                    for (StagingFile f : StagingFile.findByRepository(repo)) {
+                        manifest.put(f.path, new UploadResource.ManifestInfo(f.path, f.size, f.sha256));
+                    }
+                    rc.put("manifest", manifest);
+                }
+            }
         } finally {
             requestContext.terminate();
         }
@@ -80,7 +100,8 @@ public class AsyncUploadRoute {
             return;
         }
 
-        Map<String, UploadResource.ManifestInfo> manifest = state.getManifest(releaseId);
+        @SuppressWarnings("unchecked")
+        Map<String, UploadResource.ManifestInfo> manifest = rc.get("manifest");
         if (manifest == null) {
             rc.response().setStatusCode(400)
                     .putHeader("Content-Type", "application/json")
@@ -97,6 +118,7 @@ public class AsyncUploadRoute {
             int pos = 0;
             int received = 0;
             int failed = 0;
+            List<StagingService.FileEntry> files = new ArrayList<>();
         };
 
         rc.request().handler(chunk -> {
@@ -129,7 +151,7 @@ public class AsyncUploadRoute {
                     parser.failed++;
                     continue;
                 }
-                state.recordReceived(releaseId, path, content.length);
+                parser.files.add(new StagingService.FileEntry(path, content.length, actualSha256, content));
                 parser.received++;
 
                 if (failAfter != null && parser.received >= failAfter) {
@@ -150,10 +172,24 @@ public class AsyncUploadRoute {
         rc.request().endHandler(v -> {
             log.infof("v2 upload-async: release '%s', %d received, %d failed",
                     releaseId, parser.received, parser.failed);
-            rc.response()
-                    .putHeader("Content-Type", "application/json")
-                    .end(String.format("{\"received\":%d,\"failed\":%d}",
-                            parser.received, parser.failed));
+            if (parser.files.isEmpty()) {
+                rc.response()
+                        .putHeader("Content-Type", "application/json")
+                        .end(String.format("{\"received\":%d,\"failed\":%d}",
+                                parser.received, parser.failed));
+                return;
+            }
+            final int received = parser.received;
+            final int failed = parser.failed;
+            rc.vertx().<Void>executeBlocking(() -> {
+                stagingService.persistFiles(releaseId, parser.files);
+                return null;
+            }).onComplete(ar -> {
+                rc.response()
+                        .putHeader("Content-Type", "application/json")
+                        .end(String.format("{\"received\":%d,\"failed\":%d}",
+                                received, failed));
+            });
         });
     }
 
