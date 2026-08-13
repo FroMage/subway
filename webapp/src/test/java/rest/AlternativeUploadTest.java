@@ -3,8 +3,14 @@ package rest;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.QuarkusTestProfile;
 import io.quarkus.test.junit.TestProfile;
+import jakarta.inject.Inject;
+import jakarta.transaction.Transactional;
+import model.User;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import util.PATAuthService;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
@@ -15,6 +21,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
@@ -28,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @QuarkusTest
 @TestProfile(AlternativeUploadTest.BenchmarksProfile.class)
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class AlternativeUploadTest {
 
     public static class BenchmarksProfile implements QuarkusTestProfile {
@@ -40,7 +48,25 @@ class AlternativeUploadTest {
     @ConfigProperty(name = "quarkus.http.test-port")
     int testPort;
 
+    @Inject
+    PATAuthService authService;
+
     private final HttpClient client = HttpClient.newHttpClient();
+    private String testToken;
+
+    @BeforeAll
+    @Transactional
+    void setupTestUser() {
+        User user = new User();
+        user.tenantId = "test";
+        user.authId = "alt-upload-test-user";
+        user.email = "alt-upload-test@example.com";
+        user.name = "Alt Upload Test User";
+        user.createdAt = LocalDateTime.now();
+        user.lastLoginAt = LocalDateTime.now();
+        user.persist();
+        testToken = authService.createToken(user, "alt-upload-test-token");
+    }
 
     // --- v1 ZIP upload test ---
 
@@ -301,6 +327,7 @@ class AlternativeUploadTest {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create("http://localhost:" + testPort + url))
                 .header("Content-Type", "application/octet-stream")
+                .header("Authorization", "Bearer " + testToken)
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body))
                 .build();
 
@@ -325,6 +352,7 @@ class AlternativeUploadTest {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create("http://localhost:" + testPort + endpoint + "?releaseId=" + releaseId))
                 .header("Content-Type", "application/octet-stream")
+                .header("Authorization", "Bearer " + testToken)
                 .POST(HttpRequest.BodyPublishers.ofByteArray(partialBody))
                 .build();
 
@@ -469,10 +497,38 @@ class AlternativeUploadTest {
         return baos.toByteArray();
     }
 
+    // --- auth tests ---
+
+    @Test
+    void negotiate_returns401_withoutAuth() throws Exception {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + testPort + "/api/v2/negotiate"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"releaseId\":\"no-auth\",\"entries\":[]}"))
+                .build();
+        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void negotiate_returns401_withInvalidToken() throws Exception {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + testPort + "/api/v2/negotiate"))
+                .header("Content-Type", "application/json")
+                .header("Authorization", "Bearer sbwy_0000000000000000000000000000000000000000000000000000000000000000")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"releaseId\":\"bad-auth\",\"entries\":[]}"))
+                .build();
+        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(401);
+    }
+
+    // --- helpers ---
+
     private String post(String path, String contentType, String body) throws Exception {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create("http://localhost:" + testPort + path))
                 .header("Content-Type", contentType)
+                .header("Authorization", "Bearer " + testToken)
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build();
         HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
@@ -484,6 +540,7 @@ class AlternativeUploadTest {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create("http://localhost:" + testPort + path))
                 .header("Content-Type", "application/octet-stream")
+                .header("Authorization", "Bearer " + testToken)
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body))
                 .build();
         HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());

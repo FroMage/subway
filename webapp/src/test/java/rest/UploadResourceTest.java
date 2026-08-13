@@ -1,8 +1,14 @@
 package rest;
 
 import io.quarkus.test.junit.QuarkusTest;
+import jakarta.inject.Inject;
+import jakarta.transaction.Transactional;
+import model.User;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import util.PATAuthService;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
@@ -13,6 +19,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
@@ -22,12 +29,31 @@ import java.util.regex.Pattern;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @QuarkusTest
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class UploadResourceTest {
 
     @ConfigProperty(name = "quarkus.http.test-port")
     int testPort;
 
+    @Inject
+    PATAuthService authService;
+
     private final HttpClient client = HttpClient.newHttpClient();
+    private String testToken;
+
+    @BeforeAll
+    @Transactional
+    void setupTestUser() {
+        User user = new User();
+        user.tenantId = "test";
+        user.authId = "upload-test-user";
+        user.email = "upload-test@example.com";
+        user.name = "Upload Test User";
+        user.createdAt = LocalDateTime.now();
+        user.lastLoginAt = LocalDateTime.now();
+        user.persist();
+        testToken = authService.createToken(user, "upload-test-token");
+    }
 
     @Test
     void asyncStreamUpload() throws Exception {
@@ -198,6 +224,7 @@ class UploadResourceTest {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create("http://localhost:" + testPort + url))
                 .header("Content-Type", "application/octet-stream")
+                .header("Authorization", "Bearer " + testToken)
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body))
                 .build();
 
@@ -216,6 +243,7 @@ class UploadResourceTest {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create("http://localhost:" + testPort + "/api/v2/upload-async?releaseId=" + releaseId))
                 .header("Content-Type", "application/octet-stream")
+                .header("Authorization", "Bearer " + testToken)
                 .POST(HttpRequest.BodyPublishers.ofByteArray(partialBody))
                 .build();
 
@@ -312,10 +340,49 @@ class UploadResourceTest {
                 + String.join(",", entries) + "]}";
     }
 
+    // --- auth tests ---
+
+    @Test
+    void negotiate_returns401_withoutAuth() throws Exception {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + testPort + "/api/v2/negotiate"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"releaseId\":\"no-auth\",\"entries\":[]}"))
+                .build();
+        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void negotiate_returns401_withInvalidToken() throws Exception {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + testPort + "/api/v2/negotiate"))
+                .header("Content-Type", "application/json")
+                .header("Authorization", "Bearer sbwy_0000000000000000000000000000000000000000000000000000000000000000")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"releaseId\":\"bad-auth\",\"entries\":[]}"))
+                .build();
+        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void asyncUpload_returns401_withoutAuth() throws Exception {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + testPort + "/api/v2/upload-async?releaseId=no-auth"))
+                .header("Content-Type", "application/octet-stream")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(new byte[0]))
+                .build();
+        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(401);
+    }
+
+    // --- helpers ---
+
     private String post(String path, String contentType, String body) throws Exception {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create("http://localhost:" + testPort + path))
                 .header("Content-Type", contentType)
+                .header("Authorization", "Bearer " + testToken)
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build();
         HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
@@ -327,6 +394,7 @@ class UploadResourceTest {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create("http://localhost:" + testPort + path))
                 .header("Content-Type", "application/octet-stream")
+                .header("Authorization", "Bearer " + testToken)
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body))
                 .build();
         HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());

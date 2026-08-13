@@ -13,6 +13,12 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 
+import io.quarkus.arc.Arc;
+import io.quarkus.arc.ManagedContext;
+
+import model.PersonalAccessToken;
+import util.PATAuthService;
+
 import org.jboss.logging.Logger;
 
 @ApplicationScoped
@@ -23,8 +29,46 @@ public class AsyncUploadRoute {
     @Inject
     UploadState state;
 
+    @Inject
+    PATAuthService authService;
+
     void registerRoutes(@Observes Router router) {
-        router.post("/api/v2/upload-async").handler(this::handleUploadStream);
+        router.post("/api/v2/upload-async")
+                .order(0)
+                .blockingHandler(this::authenticateRequest);
+        router.post("/api/v2/upload-async")
+                .order(1)
+                .handler(this::handleUploadStream);
+    }
+
+    private void authenticateRequest(RoutingContext rc) {
+        String auth = rc.request().getHeader("Authorization");
+        if (auth == null || !auth.startsWith("Bearer ")) {
+            rc.response().setStatusCode(401)
+                    .putHeader("Content-Type", "application/json")
+                    .end("{\"error\":\"Missing or invalid Authorization header\"}");
+            return;
+        }
+
+        String rawToken = auth.substring("Bearer ".length());
+
+        ManagedContext requestContext = Arc.container().requestContext();
+        requestContext.activate();
+        try {
+            PersonalAccessToken pat = authService.validateToken(rawToken);
+            if (pat == null) {
+                rc.response().setStatusCode(401)
+                        .putHeader("Content-Type", "application/json")
+                        .end("{\"error\":\"Invalid token\"}");
+                return;
+            }
+
+            String ip = rc.request().remoteAddress().host();
+            authService.recordAccess(pat, ip);
+        } finally {
+            requestContext.terminate();
+        }
+        rc.next();
     }
 
     private void handleUploadStream(RoutingContext rc) {

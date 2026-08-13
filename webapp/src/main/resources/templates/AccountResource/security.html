@@ -1,0 +1,66 @@
+{#include main}
+{#title}Security Settings - Subway{/title}
+<h1>Security Settings</h1>
+
+{#if flash:newToken}
+<div class="alert alert-success alert-dismissible fade show" role="alert">
+    <strong>Token created!</strong> Copy this token now — you won't see it again.
+    <div class="mt-2">
+        <code id="newToken">{flash:newToken}</code>
+    </div>
+    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+</div>
+{/if}
+
+<div class="card mb-4">
+    <div class="card-header">
+        <h5 class="mb-0">Personal Access Tokens</h5>
+    </div>
+    <div class="card-body">
+        <p class="text-muted">Tokens are used to authenticate API requests for publishing artifacts.</p>
+
+        <form method="post" action="{uri:AccountResource.createToken(null)}" class="row g-2 mb-4">
+            {#authenticityToken /}
+            <div class="col-auto">
+                <input type="text" class="form-control" name="tokenName" placeholder="Token name (e.g. CI pipeline)" required>
+            </div>
+            <div class="col-auto">
+                <button type="submit" class="btn btn-primary">Create Token</button>
+            </div>
+        </form>
+
+        {#if tokens.isEmpty}
+        <p class="text-muted">No tokens yet.</p>
+        {#else}
+        <table class="table" id="tokenTable">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Created</th>
+                    <th>Last Used</th>
+                    <th>Last IP</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {#for token in tokens}
+                <tr>
+                    <td>{token.name}</td>
+                    <td>{token.createdAt}</td>
+                    <td>{token.lastUsedAt ?: 'Never'}</td>
+                    <td>{token.lastUsedIp ?: '—'}</td>
+                    <td>
+                        <form method="post" action="{uri:AccountResource.deleteToken(0)}" style="display:inline">
+                            {#authenticityToken /}
+                            <input type="hidden" name="tokenId" value="{token.id}">
+                            <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                        </form>
+                    </td>
+                </tr>
+                {/for}
+            </tbody>
+        </table>
+        {/if}
+    </div>
+</div>
+{/include}

@@ -19,6 +19,7 @@
               <ul class="navbar-nav ms-auto">
                 {#if inject:user}
                     <li class="nav-item"><span class="nav-link" id="loggedInUser">{inject:user.userId()}</span></li>
+                    <li class="nav-item"><a class="nav-link" href="{uri:AccountResource.security()}" id="accountLink">Account</a></li>
                     <li class="nav-item"><a class="nav-link" href="{uri:RenardeSecurityController.logout()}" id="logoutLink">Logout</a></li>
                 {#else}
                     <li class="nav-item"><a class="nav-link" href="{uri:LoginResource.login()}" id="loginLink">Login</a></li>
