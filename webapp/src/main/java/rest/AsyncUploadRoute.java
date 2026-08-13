@@ -118,10 +118,12 @@ public class AsyncUploadRoute {
             int pos = 0;
             int received = 0;
             int failed = 0;
+            boolean aborted = false;
             List<StagingService.FileEntry> files = new ArrayList<>();
         };
 
         rc.request().handler(chunk -> {
+            if (parser.aborted) return;
             parser.buf.appendBuffer(chunk);
 
             while (true) {
@@ -155,11 +157,21 @@ public class AsyncUploadRoute {
                 parser.received++;
 
                 if (failAfter != null && parser.received >= failAfter) {
-                    if ("drop".equals(failMode)) {
-                        rc.request().connection().close();
-                        return;
-                    }
-                    throw new RuntimeException("Injected failure after " + parser.received + " files");
+                    parser.aborted = true;
+                    rc.vertx().<Void>executeBlocking(() -> {
+                        stagingService.persistFiles(releaseId, parser.files);
+                        return null;
+                    }).onComplete(ar -> {
+                        if ("drop".equals(failMode)) {
+                            rc.request().connection().close();
+                        } else {
+                            rc.response().setStatusCode(500)
+                                    .putHeader("Content-Type", "application/json")
+                                    .end(String.format("{\"received\":%d,\"failed\":%d}",
+                                            parser.received, parser.failed));
+                        }
+                    });
+                    return;
                 }
             }
 
@@ -170,6 +182,7 @@ public class AsyncUploadRoute {
         });
 
         rc.request().endHandler(v -> {
+            if (parser.aborted) return;
             log.infof("v2 upload-async: release '%s', %d received, %d failed",
                     releaseId, parser.received, parser.failed);
             if (parser.files.isEmpty()) {

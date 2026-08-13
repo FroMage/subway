@@ -6,19 +6,16 @@ A faster, more reliable Maven artifact publishing system. Replaces the tradition
 
 Publishing a large Maven project like Quarkus (~800 modules, ~5000 files) to Maven Central is slow and fragile. The standard Maven deploy plugin uploads each artifact as an individual HTTP PUT request. At ~50ms latency per round trip, that's over 4 minutes of pure network waiting before counting transfer time. If any upload fails mid-release, recovery is manual and error-prone.
 
-Quarkus already uses [Njord](https://github.com/maveniverse/njord) to stage artifacts locally and upload them as a single ZIP bundle to Sonatype Central Portal. This solves the round-trip problem but introduces a new one: if the connection drops during a large ZIP upload, you start over from scratch. There's no resume, no partial progress.
-
 ## The Solution
 
 Subway replaces the upload protocol with three phases:
 
 ### 1. Negotiate
 
-Client sends a manifest (path + size + SHA-256 for every artifact) to the server. Server responds with which files it still needs. On a first upload, that's everything. On a retry after a failure, it's only the files that didn't make it or failed their checksum.
+Client sends a manifest (path + size + SHA-256 for every artifact) to the server. Server responds with which files it still needs. On a first upload, that's everything. On a retry after a failure, it's only the files that didn't make it.
 
 ```
 POST /api/v2/negotiate
-Content-Type: application/json
 
 {"releaseId":"my-release","entries":[
   {"path":"io/quarkus/sample/1.0/sample-1.0.jar","size":8192,"sha256":"a1b2c3..."},
@@ -31,7 +28,7 @@ Content-Type: application/json
 
 ### 2. Stream Upload
 
-Client streams only the needed files as binary frames over a single chunked HTTP request. Each file is encoded as `[2-byte path len][path UTF-8][4-byte content len][content]` — a simple length-prefixed protocol with no compression overhead. The server parses frames incrementally on the Vert.x event loop without blocking a worker thread, recording each file atomically as it arrives.
+Client streams only the needed files as binary frames over a single chunked HTTP request. Each file is encoded as `[2-byte path len][path UTF-8][4-byte content len][content]`. The server parses frames on the Vert.x event loop without blocking a worker thread, persisting each file atomically as it arrives.
 
 ```
 POST /api/v2/upload-async?releaseId=my-release
@@ -47,91 +44,30 @@ If the connection drops, the client reconnects and goes back to step 1. The serv
 
 ### 3. Commit
 
-Client sends a commit request. Server verifies every manifest entry is present and checksums match, then atomically publishes. If anything is missing, the response says what — client loops back to step 1.
+Client sends a commit request. Server verifies every manifest entry is present and checksums match, then atomically publishes.
 
 ```
 POST /api/v2/commit
-Content-Type: application/json
 
 {"releaseId":"my-release"}
 
 → {"success":true,"message":"v2 upload: 4527 files, 139.2 MB in 2.1s","missing":[]}
 ```
 
-## Upload Strategy Benchmarks
-
-We benchmarked six upload strategies against the full Quarkus project (4527 files, 139 MB, 3073 modules) on localhost:
-
-| Strategy | Time | Buffers in memory? | Resumable? | Blocks threads? |
-|----------|------|--------------------|------------|-----------------|
-| ZIP via REST (DEFLATED) | 1.6s | Yes, full 120 MB | No | Yes |
-| Binary REST (raw frames) | 1.8s | No, piped stream | Yes | Yes (server worker) |
-| Streaming REST (STORED ZIP) | 1.9s | No, piped stream | Yes | Yes (server worker) |
-| **Async REST (Vert.x chunked)** | **2.1s** | **No, chunked** | **Yes** | **No** |
-| Per-file gRPC | 89.0s | No | Yes | No |
-| Per-module gRPC | 90.2s | No | Yes | No |
-
-### Why We Selected Async REST
-
-The async Vert.x chunked approach is the default upload strategy. At 2.1s it's marginally slower than the blocking alternatives (1.8–1.9s) on localhost, but it's the best choice for production for three reasons:
-
-1. **No thread blocking.** The server processes frames on the Vert.x event loop using `request.handler(chunk -> ...)`. The blocking alternatives use `@Blocking` + `InputStream`, tying up a worker thread for the entire upload duration. Under concurrent load (multiple publishers uploading simultaneously), the async approach scales without exhausting the worker thread pool.
-
-2. **No piped streams.** The blocking client strategies use `PipedOutputStream` → `PipedInputStream` → `HttpClient` with a background writer thread. The async client uses Vert.x `HttpClientRequest.setChunked(true)` and writes frames directly — no background thread, no pipe buffer, no coordination between producer and consumer threads.
-
-3. **Resumable.** Like the other streaming strategies, each file is recorded atomically via `UploadState.recordReceived()` the moment its checksum is verified. A connection failure mid-upload preserves all progress. The in-memory ZIP approach buffers the entire payload before processing — a failure means re-uploading everything.
-
-The 0.3s difference from binary REST (1.8s vs 2.1s) comes from Vert.x chunked transfer overhead vs. raw piped streams. On a real network with non-zero latency, this difference disappears — the bottleneck becomes bandwidth, not framing overhead.
-
-### Why Not the Others
-
-**In-memory ZIP** (1.6s): Fastest on localhost, but requires buffering the entire 120 MB payload in server memory. No partial progress — if the connection drops after 99% of bytes are transferred, nothing is recorded and the entire upload restarts. Unacceptable for a production repository receiving large releases.
-
-**Binary REST / Streaming ZIP** (1.8–1.9s): Good performance with streaming and resumability, but both the client and server block threads. The server uses `@Blocking` annotation, consuming a worker thread for the entire upload. The client spawns a background writer thread and pipes through `PipedInputStream`. Works fine for single uploads but doesn't scale under concurrent load.
-
-**Per-file and per-module gRPC** (~89-90s): 50x slower. The bottleneck is protobuf serialization and gRPC framing overhead per message, not data volume or HTTP round trips. gRPC's streaming API adds significant per-message cost that dominates when sending thousands of small files.
-
-**Why not compress?** 96% of the data (134 MB of 139 MB) is JAR files, which are already ZIP-compressed. DEFLATE on pre-compressed data achieves only 3.7% compression while burning CPU cycles.
-
-## Resilience Testing
-
-We tested four failure scenarios across every upload strategy, each with 20 files:
-
-| Scenario | What happens | Files preserved? |
-|----------|-------------|-----------------|
-| Server exception at 25% (after 5 files) | Server throws `RuntimeException` mid-parse | Yes — 5 of 20 |
-| Server exception at 90% (after 18 files) | Server throws `RuntimeException` near end | Yes — 18 of 20 |
-| Server drops connection (after 10 files) | Server calls `connection.close()` silently | Yes — 10 of 20 |
-| Client disconnects (after 10 files) | Client sends 10 complete frames + truncated header | Yes — 10 of 20 |
-
-In every scenario, the server atomically recorded files received before the failure. Re-negotiation correctly returned only the missing files, the retry uploaded only what was needed, and the final commit succeeded.
-
-### How Resilience Works
-
-The key design property is that `UploadState.recordReceived(releaseId, path, size)` is called immediately after each file's SHA-256 checksum is verified, before the next file is parsed. The state is stored in a `ConcurrentHashMap` — each file write is an atomic `Set.add()`. There is no batch commit of received files; each one is durable the instant it's verified.
-
-This means:
-- A server crash after file N preserves files 1 through N
-- A client disconnect after file N preserves files 1 through N
-- A truncated final frame is simply discarded (incomplete frames never pass checksum verification)
-- Re-negotiate after any failure returns `alreadyHave: N` and `needed: [remaining files]`
-- The retry uploads strictly fewer files, guaranteeing convergence
-
-No server-side code changes were needed to support resilience — the protocol is inherently resumable by design.
+See `benchmarks.txt` for upload strategy comparisons and resilience testing details.
 
 ## Project Structure
 
 ```
 maven-subway/
-├── proto/                 Shared protobuf definitions (subway.proto)
+├── client/                Standalone upload client (Vert.x, no Maven dependency)
 ├── maven-transport/       Njord publisher plugin ("subway")
 ├── extension/             Maven core extension bundling Njord + Subway
-├── webapp/                Quarkus Renarde web app — upload server
-│   └── src/main/java/rest/
-│       ├── UploadResource.java            Negotiate + commit endpoints
-│       ├── AsyncUploadRoute.java          Vert.x async upload route
-│       └── StagingService.java            Transactional file persistence
-└── integration-tests/     Protocol-level tests against a fake gRPC server
+└── webapp/                Quarkus Renarde web app — upload server
+    └── src/main/java/rest/
+        ├── UploadResource.java            Negotiate + commit endpoints
+        ├── AsyncUploadRoute.java          Vert.x async upload route
+        └── StagingService.java            Transactional file persistence
 ```
 
 ### Endpoints
@@ -142,30 +78,13 @@ maven-subway/
 | `POST /api/v2/upload-async` | `AsyncUploadRoute` | Stream binary frames, non-blocking |
 | `POST /api/v2/commit` | `UploadResource` | Validate and publish |
 
+### client
+
+A standalone Java client for the Subway upload protocol. Depends only on `vertx-core` — no Maven, no gRPC, no protobuf. Provides `SubwayClient` with `negotiate`, `upload`, and `commit` methods. Used by the Maven transport for publishing and by the webapp tests for integration testing.
+
 ### maven-transport
 
-A [Njord](https://github.com/maveniverse/njord) publisher that plugs into the existing Maven extension infrastructure. It implements `ArtifactStorePublisherSupport` and is discovered via Sisu (`@Named("subway")`). The transport uses the async Vert.x REST path (negotiate/upload/commit) for all publishing. A benchmark mode (`-Dnjord.publisher.subway.benchmarks=true`) runs all upload strategies and logs timing comparisons.
-
-### Tests
-
-| Test class | Tests | What it covers |
-|------------|-------|----------------|
-| `UploadResourceTest` | 10 | Async upload: happy path, checksum rejection, many files, 4 resilience scenarios, 3 auth tests |
-| `SubwayGrpcServiceTest` | — | gRPC negotiate/stream/commit protocol |
-| `SubwayPublishTest` | — | End-to-end against `FakeSubwayService` |
-
-## Technical Decisions
-
-| Decision | Rationale |
-|---|---|
-| Async Vert.x route for uploads | Non-blocking I/O on both client and server; scales under concurrent load without thread exhaustion |
-| Binary frame protocol, not ZIP | Simpler parsing, no compression overhead on pre-compressed JARs, easier incremental parsing on the event loop |
-| Negotiate/upload/commit protocol | Resumable by design — each retry uploads strictly less data, guaranteeing convergence |
-| SHA-256 checksums in manifest | Server validates integrity without trusting the transport; corrupted files stay in the "needed" list automatically |
-| Njord publisher, not a standalone tool | Zero pom.xml changes in consuming projects; reuses Njord's local staging, artifact store API, and `mvn deploy` workflow |
-| Quarkus Renarde for the server | Server-rendered UI for browsing/managing the repository; Renarde provides controllers + Qute templates on top of Quarkus |
-| PostgreSQL + Hibernate ORM Panache | Metadata storage for releases, artifacts, staging state; Panache for concise entity code |
-| Java 17 target | Matches Maven 3.9.x minimum; Quarkus supports 17+ |
+A [Njord](https://github.com/maveniverse/njord) publisher that plugs into the existing Maven extension infrastructure. It implements `ArtifactStorePublisherSupport` and is discovered via Sisu (`@Named("subway")`). Adapts Maven artifact iteration to the `SubwayClient` API.
 
 ## Configuring a Project to Use Subway
 
@@ -238,7 +157,6 @@ All properties can also be passed directly on the command line. Command-line fla
 | `njord.publisher` | Publisher name — set to `subway` |
 | `njord.publisher.subway.serverTarget` | Subway server address in `host:port` form |
 | `njord.publisher.subway.token` | PAT for authentication (prefer `settings.xml` instead) |
-| `njord.publisher.subway.benchmarks` | When `true`, run all upload strategies and log timing |
 
 ### 4. Authenticate
 
@@ -277,23 +195,11 @@ mvn deploy
 
 That's it. Njord intercepts the deploy, stages artifacts locally, then publishes them to Subway. If the connection drops mid-upload, re-run the same command — the server remembers what it already received and only the remainder gets re-sent.
 
-Without `.mvn/maven.config`, pass everything on the command line:
-
-```bash
-mvn deploy -DskipTests \
-    -Dnjord.releaseUrl=njord: \
-    -Dnjord.snapshotUrl=njord: \
-    -Dnjord.autoPublish=true \
-    -Dnjord.publisher=subway \
-    -Dnjord.publisher.subway.serverTarget=localhost:8080 \
-    -Dnjord.publisher.subway.token=sbwy_YOUR_TOKEN_HERE
-```
-
 ## Building
 
 ```bash
-# Build the transport plugin
-mvn install -f maven-transport/
+# Build the client and transport
+mvn install -pl client,maven-transport
 
 # Run the protocol tests
 mvn test -f integration-tests/
@@ -304,9 +210,6 @@ mvn install -f webapp/ -DskipTests
 # Run the webapp in dev mode (needs Docker for PostgreSQL Dev Services)
 mvn quarkus:dev -f webapp/
 
-# Run async upload tests (7 tests, default profile)
+# Run upload tests
 mvn test -f webapp/ -Dtest=UploadResourceTest -Dtest-containers -Dstart-containers
-
-# Run alternative upload tests (14 tests, benchmarks profile)
-mvn test -f webapp/ -Dtest=AlternativeUploadTest -Dtest-containers -Dstart-containers
 ```

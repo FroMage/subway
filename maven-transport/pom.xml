@@ -45,21 +45,10 @@
             <scope>provided</scope>
         </dependency>
 
-        <!-- gRPC proto + stubs -->
         <dependency>
             <groupId>io.quarkus.subway</groupId>
-            <artifactId>subway-proto</artifactId>
+            <artifactId>subway-client</artifactId>
             <version>${project.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>io.grpc</groupId>
-            <artifactId>grpc-netty-shaded</artifactId>
-            <version>${grpc.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>io.vertx</groupId>
-            <artifactId>vertx-core</artifactId>
-            <version>4.5.26</version>
         </dependency>
     </dependencies>
 

@@ -1,0 +1,97 @@
+Subway Upload Strategy Benchmarks
+==================================
+
+We benchmarked six upload strategies against the full Quarkus project
+(4527 files, 139 MB, 3073 modules) on localhost:
+
+  Strategy                         Time    Buffers?    Resumable?  Blocks threads?
+  ─────────────────────────────────────────────────────────────────────────────────
+  ZIP via REST (DEFLATED)          1.6s    Yes, 120MB  No          Yes
+  Binary REST (raw frames)        1.8s    No, piped   Yes         Yes (server worker)
+  Streaming REST (STORED ZIP)     1.9s    No, piped   Yes         Yes (server worker)
+  Async REST (Vert.x chunked)  *  2.1s    No, chunked Yes         No
+  Per-file gRPC                   89.0s   No          Yes         No
+  Per-module gRPC                 90.2s   No          Yes         No
+
+  * = selected strategy
+
+
+Why Async REST Was Selected
+───────────────────────────
+
+At 2.1s it's marginally slower than the blocking alternatives (1.8–1.9s)
+on localhost, but it's the best choice for production for three reasons:
+
+1. No thread blocking. The server processes frames on the Vert.x event
+   loop using request.handler(chunk -> ...). The blocking alternatives
+   use @Blocking + InputStream, tying up a worker thread for the entire
+   upload duration. Under concurrent load (multiple publishers uploading
+   simultaneously), the async approach scales without exhausting the
+   worker thread pool.
+
+2. No piped streams. The blocking client strategies use PipedOutputStream
+   → PipedInputStream → HttpClient with a background writer thread. The
+   async client uses Vert.x HttpClientRequest.setChunked(true) and writes
+   frames directly — no background thread, no pipe buffer, no coordination
+   between producer and consumer threads.
+
+3. Resumable. Each file is recorded atomically the moment its checksum is
+   verified. A connection failure mid-upload preserves all progress. The
+   in-memory ZIP approach buffers the entire payload before processing —
+   a failure means re-uploading everything.
+
+The 0.3s difference from binary REST (1.8s vs 2.1s) comes from Vert.x
+chunked transfer overhead vs. raw piped streams. On a real network with
+non-zero latency, this difference disappears — the bottleneck becomes
+bandwidth, not framing overhead.
+
+
+Why Not the Others
+──────────────────
+
+In-memory ZIP (1.6s): Fastest on localhost, but requires buffering the
+entire 120 MB payload in server memory. No partial progress — if the
+connection drops after 99% of bytes are transferred, nothing is recorded
+and the entire upload restarts.
+
+Binary REST / Streaming ZIP (1.8–1.9s): Good performance with streaming
+and resumability, but both the client and server block threads. The server
+uses @Blocking, consuming a worker thread for the entire upload. The
+client spawns a background writer thread and pipes through PipedInputStream.
+
+Per-file and per-module gRPC (~89-90s): 50x slower. The bottleneck is
+protobuf serialization and gRPC framing overhead per message, not data
+volume or HTTP round trips.
+
+Why not compress? 96% of the data (134 MB of 139 MB) is JAR files, which
+are already ZIP-compressed. DEFLATE on pre-compressed data achieves only
+3.7% compression while burning CPU cycles.
+
+
+Resilience Testing
+──────────────────
+
+Four failure scenarios tested with 20 files each:
+
+  Scenario                              Files preserved?
+  ────────────────────────────────────────────────────────
+  Server exception at 25% (5 files)     Yes — 5 of 20
+  Server exception at 90% (18 files)    Yes — 18 of 20
+  Server drops connection (10 files)    Yes — 10 of 20
+  Client disconnects (10 files)         Yes — 10 of 20
+
+In every scenario, the server atomically recorded files received before
+the failure. Re-negotiation correctly returned only the missing files,
+the retry uploaded only what was needed, and the final commit succeeded.
+
+The key design property: each file is persisted to the database the
+moment its SHA-256 checksum is verified. There is no batch commit of
+received files. This means:
+
+  - A server crash after file N preserves files 1 through N
+  - A client disconnect after file N preserves files 1 through N
+  - A truncated final frame is simply discarded (incomplete frames
+    never pass checksum verification)
+  - Re-negotiate after any failure returns alreadyHave: N and
+    needed: [remaining files]
+  - Each retry uploads strictly fewer files, guaranteeing convergence

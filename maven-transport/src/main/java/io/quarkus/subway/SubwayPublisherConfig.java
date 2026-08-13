@@ -11,7 +11,6 @@ public class SubwayPublisherConfig {
 
     private final String serverTarget;
     private final String token;
-    private final boolean benchmarks;
 
     public SubwayPublisherConfig(SessionConfig config) {
         this.serverTarget = getProperty(config, "serverTarget");
@@ -22,21 +21,14 @@ public class SubwayPublisherConfig {
         } else {
             this.token = getServerPassword(config);
         }
-
-        this.benchmarks = "true".equalsIgnoreCase(getProperty(config, "benchmarks"));
     }
 
-    /** gRPC target in host:port form, e.g. "repo.quarkus.io:9090" */
     public String serverTarget() {
         return serverTarget;
     }
 
     public String token() {
         return token;
-    }
-
-    public boolean benchmarks() {
-        return benchmarks;
     }
 
     private static String getServerPassword(SessionConfig config) {
