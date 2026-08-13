@@ -16,7 +16,7 @@
     <p class="mb-1">Pass the token on the command line:</p>
     <div class="d-flex align-items-start gap-2">
         <pre class="bg-dark text-light p-2 rounded flex-grow-1 mb-0" id="cmdSample"><code>mvn deploy -Dnjord.publisher.subway.token={flash:newToken}</code></pre>
-        <button type="button" class="btn btn-sm btn-outline-light mt-1"
+        <button type="button" class="btn btn-sm btn-outline-success mt-1"
                 onclick="navigator.clipboard.writeText(document.getElementById('cmdSample').textContent).then(() => { const b = this; b.textContent = 'Copied!'; setTimeout(() => b.textContent = 'Copy', 2000); })">Copy</button>
     </div>
 
@@ -30,7 +30,7 @@
         &lt;/server&gt;
     &lt;/servers&gt;
 &lt;/settings&gt;</code></pre>
-        <button type="button" class="btn btn-sm btn-outline-light mt-1"
+        <button type="button" class="btn btn-sm btn-outline-success mt-1"
                 onclick="navigator.clipboard.writeText(document.getElementById('xmlSample').textContent).then(() => { const b = this; b.textContent = 'Copied!'; setTimeout(() => b.textContent = 'Copy', 2000); })">Copy</button>
     </div>
 
