@@ -272,9 +272,13 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
             }
             manifestJson.append("]}");
 
-            HttpRequest negotiateReq = HttpRequest.newBuilder()
+            HttpRequest.Builder negotiateBuilder = HttpRequest.newBuilder()
                     .uri(URI.create(baseUrl + "/api/v2/negotiate"))
-                    .header("Content-Type", "application/json")
+                    .header("Content-Type", "application/json");
+            if (config.token() != null) {
+                negotiateBuilder.header("Authorization", "Bearer " + config.token());
+            }
+            HttpRequest negotiateReq = negotiateBuilder
                     .POST(HttpRequest.BodyPublishers.ofString(manifestJson.toString()))
                     .build();
             HttpResponse<String> negotiateResp = client.send(negotiateReq,
@@ -322,6 +326,9 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
 
                 request.setChunked(true);
                 request.putHeader("Content-Type", "application/octet-stream");
+                if (config.token() != null) {
+                    request.putHeader("Authorization", "Bearer " + config.token());
+                }
 
                 CompletableFuture<String> responseFuture = request.response()
                         .compose(resp -> resp.body())
@@ -374,9 +381,13 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
 
             // Phase 3: Commit (JDK client)
             String commitJson = "{\"releaseId\":\"" + releaseId + "\"}";
-            HttpRequest commitReq = HttpRequest.newBuilder()
+            HttpRequest.Builder commitBuilder = HttpRequest.newBuilder()
                     .uri(URI.create(baseUrl + "/api/v2/commit"))
-                    .header("Content-Type", "application/json")
+                    .header("Content-Type", "application/json");
+            if (config.token() != null) {
+                commitBuilder.header("Authorization", "Bearer " + config.token());
+            }
+            HttpRequest commitReq = commitBuilder
                     .POST(HttpRequest.BodyPublishers.ofString(commitJson))
                     .build();
             HttpResponse<String> commitResp = client.send(commitReq,

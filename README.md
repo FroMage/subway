@@ -162,15 +162,18 @@ A [Njord](https://github.com/maveniverse/njord) publisher that plugs into the ex
 Usage:
 ```bash
 mvn njord:publish -Dpublisher=subway \
-    -Dnjord.publisher.subway.serverTarget=repo.quarkus.io:9090
+    -Dnjord.publisher.subway.serverTarget=repo.quarkus.io:9090 \
+    -Dnjord.publisher.subway.token=sbwy_YOUR_TOKEN_HERE
 ```
+
+The token is a Personal Access Token created from the web UI (Account > Security Settings). It is sent as an `Authorization: Bearer` header on all REST API requests.
 
 ### Tests
 
 | Test class | Profile | Tests | What it covers |
 |------------|---------|-------|----------------|
-| `UploadResourceTest` | default | 7 | Async upload: happy path, checksum rejection, many files, 4 resilience scenarios |
-| `AlternativeUploadTest` | benchmarks | 14 | ZIP + binary: protocol flow, edge cases, 8 resilience scenarios |
+| `UploadResourceTest` | default | 10 | Async upload: happy path, checksum rejection, many files, 4 resilience scenarios, 3 auth tests |
+| `AlternativeUploadTest` | benchmarks | 16 | ZIP + binary: protocol flow, edge cases, 8 resilience scenarios, 2 auth tests |
 | `SubwayGrpcServiceTest` | default | — | gRPC negotiate/stream/commit protocol |
 | `SubwayPublishTest` | — | — | End-to-end against `FakeSubwayService` |
 
@@ -240,7 +243,36 @@ In your project's `pom.xml`, add the njord plugin with `subway-maven-transport` 
 
 If your project uses `pluginManagement`, add it there too so child modules inherit the configuration.
 
-### 3. Publish
+### 3. Authentication
+
+Create a Personal Access Token (PAT) from the Subway web UI under Account > Security Settings. The raw token is shown once at creation time — copy it immediately.
+
+You can provide the token in `~/.m2/settings.xml` (recommended) or as a command-line property.
+
+**Option A: settings.xml (recommended)**
+
+```xml
+<settings>
+    <servers>
+        <server>
+            <id>subway</id>
+            <password>sbwy_YOUR_TOKEN_HERE</password>
+        </server>
+    </servers>
+</settings>
+```
+
+This follows the same pattern as Maven Central tokens. The password can be [encrypted](https://maven.apache.org/guides/mini/guide-encryption.html) with `mvn --encrypt-password`.
+
+**Option B: command-line property**
+
+```bash
+-Dnjord.publisher.subway.token=sbwy_YOUR_TOKEN_HERE
+```
+
+The command-line property takes precedence over settings.xml if both are set.
+
+### 4. Publish
 
 ```bash
 mvn njord:publish -Dpublisher=subway \

@@ -5,8 +5,10 @@
 {#if flash:newToken}
 <div class="alert alert-success alert-dismissible fade show" role="alert">
     <strong>Token created!</strong> Copy this token now — you won't see it again.
-    <div class="mt-2">
+    <div class="mt-2 d-flex align-items-center gap-2">
         <code id="newToken">{flash:newToken}</code>
+        <button type="button" class="btn btn-sm btn-outline-success" id="copyTokenBtn"
+                onclick="navigator.clipboard.writeText(document.getElementById('newToken').textContent).then(() => { const b = this; b.textContent = 'Copied!'; setTimeout(() => b.textContent = 'Copy', 2000); })">Copy</button>
     </div>
     <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
 </div>

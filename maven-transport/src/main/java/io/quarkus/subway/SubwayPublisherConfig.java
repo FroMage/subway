@@ -1,17 +1,26 @@
 package io.quarkus.subway;
 
+import java.util.Map;
+
 import eu.maveniverse.maven.njord.shared.SessionConfig;
 
 public class SubwayPublisherConfig {
 
     private static final String KEY_PREFIX = "njord.publisher.subway.";
+    private static final String SERVER_ID = "subway";
 
     private final String serverTarget;
     private final String token;
 
     public SubwayPublisherConfig(SessionConfig config) {
         this.serverTarget = getProperty(config, "serverTarget");
-        this.token = getProperty(config, "token");
+
+        String propertyToken = getProperty(config, "token");
+        if (propertyToken != null) {
+            this.token = propertyToken;
+        } else {
+            this.token = getServerPassword(config);
+        }
     }
 
     /** gRPC target in host:port form, e.g. "repo.quarkus.io:9090" */
@@ -21,6 +30,12 @@ public class SubwayPublisherConfig {
 
     public String token() {
         return token;
+    }
+
+    private static String getServerPassword(SessionConfig config) {
+        return config.serverConfiguration(SERVER_ID)
+                .map(m -> m.get("password"))
+                .orElse(null);
     }
 
     private static String requireProperty(SessionConfig config, String key) {
