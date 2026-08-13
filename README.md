@@ -229,19 +229,19 @@ If your project uses `pluginManagement`, add it there too so child modules inher
 
 ### 3. Configure Njord properties
 
-Create `.mvn/njord.properties` in your project root:
+Create `.mvn/maven.config` in your project root. Maven reads this file automatically and applies the flags to every invocation from that project:
 
-```properties
-njord.releaseUrl=njord:
-njord.snapshotUrl=njord:
-njord.autoPublish=true
-njord.publisher=subway
-njord.publisher.subway.serverTarget=localhost:8080
+```
+-Dnjord.releaseUrl=njord:
+-Dnjord.snapshotUrl=njord:
+-Dnjord.autoPublish=true
+-Dnjord.publisher=subway
+-Dnjord.publisher.subway.serverTarget=localhost:8080
 ```
 
 These tell Njord to intercept `mvn deploy`, stage artifacts locally, then publish them to Subway automatically. Set `serverTarget` to your Subway server's host and port.
 
-All properties can also be passed as `-D` flags on the command line. Command-line flags take precedence over `njord.properties`.
+All properties can also be passed directly on the command line. Command-line flags and `.mvn/maven.config` are equivalent — Maven merges them, with explicit CLI flags taking precedence.
 
 #### Property reference
 
@@ -292,7 +292,7 @@ mvn deploy
 
 That's it. Njord intercepts the deploy, stages artifacts locally, then publishes them to Subway. If the connection drops mid-upload, re-run the same command — the server remembers what it already received and only the remainder gets re-sent.
 
-Without `njord.properties`, pass everything on the command line:
+Without `.mvn/maven.config`, pass everything on the command line:
 
 ```bash
 mvn deploy -DskipTests \

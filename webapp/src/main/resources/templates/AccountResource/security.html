@@ -72,8 +72,8 @@
                 {#for token in tokens}
                 <tr>
                     <td>{token.name}</td>
-                    <td>{token.createdAt}</td>
-                    <td>{token.lastUsedAt ?: 'Never'}</td>
+                    <td>{token.createdAt.format()}</td>
+                    <td>{#if token.lastUsedAt}{token.lastUsedAt.format()}{#else}Never{/if}</td>
                     <td>{token.lastUsedIp ?: '—'}</td>
                     <td>
                         <form method="post" action="{uri:AccountResource.deleteToken(0)}" style="display:inline">

@@ -70,16 +70,42 @@ function copyBlock(btn) {
 <div class="card mb-4">
     <div class="card-header"><h5 class="mb-0">3. Configure Njord properties</h5></div>
     <div class="card-body">
-        <p>Create <code>.mvn/njord.properties</code> in your project root. These properties tell Njord to intercept <code>mvn deploy</code> and publish through Subway:</p>
-        <div class="code-block">
-            <pre><code>njord.releaseUrl=njord:
+        <ul class="nav nav-tabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#cfg-project" type="button" role="tab">Per-project</button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" data-bs-toggle="tab" data-bs-target="#cfg-user" type="button" role="tab">Per-user</button>
+            </li>
+        </ul>
+        <div class="tab-content pt-3">
+            <div class="tab-pane fade show active" id="cfg-project" role="tabpanel">
+                <p>Create <code>.mvn/maven.config</code> in your project root. Maven reads this file automatically and applies the flags to every <code>mvn</code> invocation from that directory:</p>
+                <div class="code-block">
+                    <pre><code>-Dnjord.releaseUrl=njord:
+-Dnjord.snapshotUrl=njord:
+-Dnjord.autoPublish=true
+-Dnjord.publisher=subway
+-Dnjord.publisher.subway.serverTarget=localhost:8080</code></pre>
+                    <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
+                </div>
+                <p class="text-muted mb-0">This file is checked into source control, so every developer on the project gets the same settings. The token is <strong>not</strong> included here — it goes in <code>settings.xml</code> (step 4).</p>
+            </div>
+            <div class="tab-pane fade" id="cfg-user" role="tabpanel">
+                <p>Create <code>~/.njord/njord.properties</code> in your home directory. Njord reads this file automatically and applies it to all projects:</p>
+                <div class="code-block">
+                    <pre><code>njord.releaseUrl=njord:
 njord.snapshotUrl=njord:
 njord.autoPublish=true
 njord.publisher=subway
 njord.publisher.subway.serverTarget=localhost:8080</code></pre>
-            <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
+                </div>
+                <p class="text-muted mb-0">This applies to every project you build, so it's best when all your projects publish to the same Subway instance. Use per-project config if different projects target different servers.</p>
+            </div>
         </div>
-        <p>Set <code>serverTarget</code> to the host and port of your Subway server.</p>
+
+        <p class="mt-3">Set <code>serverTarget</code> to the host and port of your Subway server.</p>
 
         <h6 class="mt-4">Property reference</h6>
         <table class="table table-sm">
@@ -97,7 +123,7 @@ njord.publisher.subway.serverTarget=localhost:8080</code></pre>
             </tbody>
         </table>
 
-        <p class="text-muted mb-0">All properties can also be passed as <code>-D</code> flags on the command line. Command-line flags override <code>njord.properties</code>.</p>
+        <p class="text-muted mb-0">All properties can also be passed as <code>-D</code> flags on the command line. CLI flags take precedence over both config files.</p>
     </div>
 </div>
 
@@ -130,8 +156,8 @@ njord.publisher.subway.serverTarget=localhost:8080</code></pre>
         </div>
         <p>Njord intercepts the deploy, stages artifacts locally, then publishes them to Subway using the negotiate/upload/commit protocol. If the connection drops mid-upload, re-run the same command — the server remembers what it already received.</p>
 
-        <h6 class="mt-4">Without <code>njord.properties</code></h6>
-        <p>If you prefer not to add a properties file, pass everything on the command line:</p>
+        <h6 class="mt-4">Without a config file</h6>
+        <p>You can also pass everything on the command line without any config file:</p>
         <div class="code-block">
             <pre><code>mvn deploy -DskipTests \
     -Dnjord.releaseUrl=njord: \
