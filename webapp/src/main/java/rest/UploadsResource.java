@@ -34,7 +34,7 @@ public class UploadsResource extends ControllerWithUser<User> {
             int fileCount, long totalSize) {
     }
 
-    public record DirectoryEntry(String name, String fullPath, boolean directory,
+    public record DirectoryEntry(String name, String fullPath, boolean directory, boolean viewable,
             Long size, String sha256, LocalDateTime receivedAt) {
     }
 
@@ -159,10 +159,11 @@ public class UploadsResource extends ControllerWithUser<User> {
                 String dirName = relativePath.substring(0, slashIndex);
                 if (seenDirs.add(dirName)) {
                     String fullDirPath = prefix + dirName;
-                    entries.add(new DirectoryEntry(dirName, fullDirPath, true, null, null, null));
+                    entries.add(new DirectoryEntry(dirName, fullDirPath, true, false, null, null, null));
                 }
             } else {
-                entries.add(new DirectoryEntry(relativePath, file.path, false, file.size, file.sha256, file.receivedAt));
+                entries.add(new DirectoryEntry(relativePath, file.path, false, isTextFile(file.path),
+                        file.size, file.sha256, file.receivedAt));
             }
         }
 

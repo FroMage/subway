@@ -56,7 +56,7 @@
             <td></td>
             <td></td>
             {#else}
-            <td><a href="/uploads/{upload.id}/view/{entry.fullPath}">{entry.name}</a></td>
+            <td><a href="/uploads/{upload.id}/{entry.viewable ? 'view' : 'raw'}/{entry.fullPath}">{entry.name}</a></td>
             <td>{entry.size.humanSize()}</td>
             <td><code title="{entry.sha256}">{entry.sha256.substring(0, 12)}...</code></td>
             <td>{entry.receivedAt.format()}</td>

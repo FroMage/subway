@@ -120,14 +120,15 @@ class UploadsResourceTest {
     }
 
     @Test
-    void browseFilesLinkToViewPage() {
+    void textFilesLinkToViewAndBinaryFilesLinkToRaw() {
         given()
                 .filter(cookieFilter)
                 .get("/uploads/" + uploadId + "/io/quarkus/test/browse/1.0")
                 .then()
                 .statusCode(200)
                 .body(containsString("/view/" + POM_PATH))
-                .body(containsString("/view/" + JAR_PATH));
+                .body(containsString("/raw/" + JAR_PATH))
+                .body(not(containsString("/view/" + JAR_PATH)));
     }
 
     @Test
