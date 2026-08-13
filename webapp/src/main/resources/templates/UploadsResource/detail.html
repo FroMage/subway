@@ -20,26 +20,45 @@
     </div>
 </div>
 
-<h3>Files</h3>
-{#if files.isEmpty}
-<p class="text-muted">No files received yet.</p>
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item{#if breadcrumbs.isEmpty} active{/if}">
+            {#if breadcrumbs.isEmpty}Files{#else}<a href="/uploads/{upload.id}">Files</a>{/if}
+        </li>
+        {#for crumb in breadcrumbs}
+        <li class="breadcrumb-item{#if !crumb_hasNext} active{/if}">
+            {#if crumb_hasNext}<a href="/uploads/{upload.id}/{crumb.path}">{crumb.name}</a>{#else}{crumb.name}{/if}
+        </li>
+        {/for}
+    </ol>
+</nav>
+
+{#if entries.isEmpty}
+<p class="text-muted">No files in this directory.</p>
 {#else}
-<table class="table table-sm" id="filesTable">
+<table class="table table-sm table-hover" id="filesTable">
     <thead>
         <tr>
-            <th>Path</th>
+            <th>Name</th>
             <th>Size</th>
             <th>SHA-256</th>
             <th>Received</th>
         </tr>
     </thead>
     <tbody>
-        {#for file in files}
+        {#for entry in entries}
         <tr>
-            <td><code>{file.path}</code></td>
-            <td>{file.size.humanSize()}</td>
-            <td><code title="{file.sha256}">{file.sha256.substring(0, 12)}...</code></td>
-            <td>{file.receivedAt.format()}</td>
+            {#if entry.directory}
+            <td><a href="/uploads/{upload.id}/{entry.fullPath}">{entry.name}/</a></td>
+            <td></td>
+            <td></td>
+            <td></td>
+            {#else}
+            <td>{entry.name}</td>
+            <td>{entry.size.humanSize()}</td>
+            <td><code title="{entry.sha256}">{entry.sha256.substring(0, 12)}...</code></td>
+            <td>{entry.receivedAt.format()}</td>
+            {/if}
         </tr>
         {/for}
     </tbody>
