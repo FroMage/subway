@@ -241,6 +241,13 @@ public class MavenMetadataExtractor {
                 return new ByteArrayModelSource(path, content);
             }
 
+            if (version.endsWith("-SNAPSHOT")) {
+                Map.Entry<String, byte[]> match = findSnapshotInStaging(groupId, artifactId, version);
+                if (match != null) {
+                    return new ByteArrayModelSource(match.getKey(), match.getValue());
+                }
+            }
+
             content = downloadCache.get(path);
             if (content != null) {
                 return new ByteArrayModelSource(path, content);
@@ -255,6 +262,22 @@ public class MavenMetadataExtractor {
             throw new UnresolvableModelException(
                     "Could not resolve " + groupId + ":" + artifactId + ":" + version,
                     groupId, artifactId, version);
+        }
+
+        private Map.Entry<String, byte[]> findSnapshotInStaging(String groupId, String artifactId,
+                String snapshotVersion) {
+            String baseVersion = snapshotVersion.substring(0, snapshotVersion.length() - "-SNAPSHOT".length());
+            String prefix = groupId.replace('.', '/') + "/" + artifactId + "/" + baseVersion + "-";
+            String suffix = ".pom";
+
+            for (Map.Entry<String, byte[]> entry : stagingPoms.entrySet()) {
+                String p = entry.getKey();
+                if (p.startsWith(prefix) && p.endsWith(suffix)
+                        && p.contains("/" + artifactId + "-" + baseVersion + "-")) {
+                    return entry;
+                }
+            }
+            return null;
         }
 
         @Override
