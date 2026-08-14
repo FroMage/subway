@@ -179,20 +179,49 @@ public class MavenMetadataExtractor {
             if ("pom".equals(packaging)) {
                 continue;
             }
-            String base = model.getGroupId().replace('.', '/') + "/" + model.getArtifactId()
-                    + "/" + model.getVersion() + "/" + model.getArtifactId() + "-" + model.getVersion();
             String gav = model.getGroupId() + ":" + model.getArtifactId() + ":" + model.getVersion();
             String ext = "jar".equals(packaging) ? "jar" : packaging;
-            if (!allPaths.contains(base + "." + ext)) {
+            if (!hasArtifact(model, "." + ext, allPaths)) {
                 errors.add(gav + " is missing required artifact: " + ext);
             }
-            if (!allPaths.contains(base + "-sources.jar")) {
+            if (!hasArtifact(model, "-sources.jar", allPaths)) {
                 errors.add(gav + " is missing required artifact: sources jar");
             }
-            if (!allPaths.contains(base + "-javadoc.jar")) {
+            if (!hasArtifact(model, "-javadoc.jar", allPaths)) {
                 errors.add(gav + " is missing required artifact: javadoc jar");
             }
         }
+    }
+
+    private static boolean hasArtifact(Model model, String suffix, Set<String> allPaths) {
+        String groupPath = model.getGroupId().replace('.', '/');
+        String artifactId = model.getArtifactId();
+        String version = model.getVersion();
+
+        String base = groupPath + "/" + artifactId + "/" + version
+                + "/" + artifactId + "-" + version;
+        if (allPaths.contains(base + suffix)) {
+            return true;
+        }
+
+        if (version.endsWith("-SNAPSHOT")) {
+            String baseVersion = version.substring(0, version.length() - "-SNAPSHOT".length());
+            String prefix = groupPath + "/" + artifactId + "/";
+            String fileMarker = "/" + artifactId + "-" + baseVersion + "-";
+            for (String path : allPaths) {
+                if (path.startsWith(prefix) && path.contains(fileMarker)
+                        && path.endsWith(suffix)
+                        && !path.endsWith("-SNAPSHOT" + suffix)) {
+                    String fileName = path.substring(path.lastIndexOf('/') + 1);
+                    if (fileName.startsWith(artifactId + "-" + baseVersion + "-")
+                            && fileName.endsWith(suffix)) {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
     }
 
     private static void validatePomMetadata(Model model, String path, List<String> errors) {
