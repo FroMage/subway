@@ -182,6 +182,10 @@ public class MavenMetadataExtractor {
             String base = model.getGroupId().replace('.', '/') + "/" + model.getArtifactId()
                     + "/" + model.getVersion() + "/" + model.getArtifactId() + "-" + model.getVersion();
             String gav = model.getGroupId() + ":" + model.getArtifactId() + ":" + model.getVersion();
+            String ext = "jar".equals(packaging) ? "jar" : packaging;
+            if (!allPaths.contains(base + "." + ext)) {
+                errors.add(gav + " is missing required artifact: " + ext);
+            }
             if (!allPaths.contains(base + "-sources.jar")) {
                 errors.add(gav + " is missing required artifact: sources jar");
             }

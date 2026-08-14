@@ -3,7 +3,12 @@ package util;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -21,7 +26,16 @@ import org.bouncycastle.openpgp.operator.jcajce.JcaKeyFingerprintCalculator;
 import org.bouncycastle.openpgp.operator.jcajce.JcaPGPContentVerifierBuilderProvider;
 import org.bouncycastle.util.encoders.Hex;
 
+import org.jboss.logging.Logger;
+
 public class PgpVerifier {
+
+    private static final Logger log = Logger.getLogger(PgpVerifier.class);
+
+    private static final String[] KEYSERVERS = {
+            "https://keys.openpgp.org/vks/v1/by-fingerprint/",
+            "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x",
+    };
 
     public record ParsedKey(String fingerprint, String keyId, List<String> userIds) {
     }
@@ -106,5 +120,31 @@ public class PgpVerifier {
             }
             return null;
         }
+    }
+
+    public static boolean isKeyOnKeyserver(String fingerprint) {
+        HttpClient client = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .followRedirects(HttpClient.Redirect.NORMAL)
+                .build();
+        for (String baseUrl : KEYSERVERS) {
+            try {
+                HttpRequest request = HttpRequest.newBuilder()
+                        .uri(URI.create(baseUrl + fingerprint))
+                        .timeout(Duration.ofSeconds(15))
+                        .GET()
+                        .build();
+                HttpResponse<String> response = client.send(request,
+                        HttpResponse.BodyHandlers.ofString());
+                if (response.statusCode() == 200
+                        && response.body().contains("BEGIN PGP PUBLIC KEY BLOCK")) {
+                    return true;
+                }
+            } catch (IOException | InterruptedException e) {
+                log.debugf("Keyserver lookup failed for %s at %s: %s",
+                        fingerprint, baseUrl, e.getMessage());
+            }
+        }
+        return false;
     }
 }

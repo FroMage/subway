@@ -21,7 +21,13 @@
             </button>
             <div class="collapse navbar-collapse" id="navbarNav">
               <ul class="navbar-nav ms-auto">
-                <li class="nav-item"><a class="nav-link" href="{uri:DocsResource.setup()}" id="docsLink">Docs</a></li>
+                <li class="nav-item dropdown">
+                    <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown" id="docsLink">Docs</a>
+                    <ul class="dropdown-menu">
+                        <li><a class="dropdown-item" href="{uri:DocsResource.setup()}">Setup Guide</a></li>
+                        <li><a class="dropdown-item" href="{uri:DocsResource.validation()}">Validation Requirements</a></li>
+                    </ul>
+                </li>
                 {#if inject:user}
                     <li class="nav-item"><span class="nav-link" id="loggedInUser">{inject:user.userId()}</span></li>
                     <li class="nav-item"><a class="nav-link" href="{uri:UploadsResource.list()}" id="uploadsLink">Uploads</a></li>

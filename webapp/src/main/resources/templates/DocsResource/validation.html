@@ -1,0 +1,105 @@
+{#include main}
+{#title}Validation - Subway{/title}
+<h1>Validation Requirements</h1>
+<p class="lead">Subway validates every upload to ensure artifacts meet the quality and security standards required for publishing to Maven Central.</p>
+
+<div class="card mb-4">
+    <div class="card-header"><h5 class="mb-0">Upload integrity</h5></div>
+    <div class="card-body">
+        <table class="table table-sm mb-0">
+            <thead><tr><th>Check</th><th>When</th><th>Details</th></tr></thead>
+            <tbody>
+                <tr>
+                    <td><strong>SHA-256 checksum</strong></td>
+                    <td>During upload</td>
+                    <td>Each file's content is hashed and compared against the checksum declared in the negotiate manifest. A mismatch rejects the file immediately.</td>
+                </tr>
+                <tr>
+                    <td><strong>All files received</strong></td>
+                    <td>At commit</td>
+                    <td>Every path from the negotiate manifest must have been uploaded before the repository can be committed.</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><h5 class="mb-0">POM validation</h5></div>
+    <div class="card-body">
+        <p>Every <code>.pom</code> file is parsed and built into an effective model (resolving parent POMs from the staging repository or Maven Central). Unparseable POMs are rejected.</p>
+        <p>The effective POM must contain these elements (required by Maven Central):</p>
+        <table class="table table-sm mb-0">
+            <thead><tr><th>Element</th><th>Requirement</th></tr></thead>
+            <tbody>
+                <tr><td><code>&lt;name&gt;</code></td><td>Project name (must not be blank)</td></tr>
+                <tr><td><code>&lt;description&gt;</code></td><td>Project description (must not be blank)</td></tr>
+                <tr><td><code>&lt;url&gt;</code></td><td>Project URL (must not be blank)</td></tr>
+                <tr><td><code>&lt;licenses&gt;</code></td><td>At least one <code>&lt;license&gt;</code> entry</td></tr>
+                <tr><td><code>&lt;developers&gt;</code></td><td>At least one <code>&lt;developer&gt;</code> entry</td></tr>
+                <tr><td><code>&lt;scm&gt;</code></td><td>Must have <code>&lt;url&gt;</code> or <code>&lt;connection&gt;</code></td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><h5 class="mb-0">Dependency availability</h5></div>
+    <div class="card-body">
+        <p class="mb-0">Every compile and runtime dependency (excluding <code>test</code>, <code>provided</code>, and <code>system</code> scopes) must be resolvable. Dependencies are looked up first in the staging repository itself, then on Maven Central. A dependency that exists in neither location fails validation.</p>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><h5 class="mb-0">Required artifacts</h5></div>
+    <div class="card-body">
+        <p>For each module with non-POM packaging (e.g. <code>jar</code>, <code>war</code>), the following artifacts must be present:</p>
+        <table class="table table-sm mb-0">
+            <thead><tr><th>Artifact</th><th>Example</th></tr></thead>
+            <tbody>
+                <tr><td>Main artifact</td><td><code>mylib-1.0.jar</code></td></tr>
+                <tr><td>Sources JAR</td><td><code>mylib-1.0-sources.jar</code></td></tr>
+                <tr><td>Javadoc JAR</td><td><code>mylib-1.0-javadoc.jar</code></td></tr>
+            </tbody>
+        </table>
+        <p class="text-muted mt-2 mb-0">Modules with <code>&lt;packaging&gt;pom&lt;/packaging&gt;</code> (parent POMs, BOMs) are exempt from these checks.</p>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><h5 class="mb-0">GPG signatures</h5></div>
+    <div class="card-body">
+        <p>Every artifact file must have a corresponding <code>.asc</code> detached signature. This includes POMs, JARs, sources, javadoc, and any other uploaded files (excluding checksums and <code>maven-metadata.xml</code>).</p>
+        <p>Signatures are verified against the GPG public keys registered in your <a href="{uri:AccountResource.security()}">Account &gt; Security</a> page. The signing key ID in each <code>.asc</code> must match one of your registered keys.</p>
+        <table class="table table-sm mb-0">
+            <thead><tr><th>Check</th><th>Details</th></tr></thead>
+            <tbody>
+                <tr>
+                    <td><strong>Signature presence</strong></td>
+                    <td>Every artifact must have a <code>.asc</code> file alongside it.</td>
+                </tr>
+                <tr>
+                    <td><strong>Key registration</strong></td>
+                    <td>At least one GPG key must be registered. Keys must be published to a public keyserver before they can be registered.</td>
+                </tr>
+                <tr>
+                    <td><strong>Signature verification</strong></td>
+                    <td>Each <code>.asc</code> is cryptographically verified against your registered public keys.</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><h5 class="mb-0">What Subway does not check</h5></div>
+    <div class="card-body">
+        <ul class="mb-0">
+            <li><strong>Checksum files</strong> (<code>.md5</code>, <code>.sha1</code>) are not required in the upload. Subway verifies integrity via SHA-256 during upload and can generate these when publishing downstream.</li>
+            <li><strong>Bytecode or JAR contents</strong> are not inspected. Subway does not verify that the JAR contains valid class files or that the sources/javadoc match the main artifact.</li>
+        </ul>
+    </div>
+</div>
+
+<p>See the <a href="{uri:DocsResource.setup()}">setup guide</a> for how to configure your project, and <a href="{uri:AccountResource.security()}">Account &gt; Security</a> to manage your GPG keys and access tokens.</p>
+{/include}

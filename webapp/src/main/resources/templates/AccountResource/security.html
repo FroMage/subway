@@ -95,7 +95,7 @@
         <h5 class="mb-0">GPG Keys</h5>
     </div>
     <div class="card-body">
-        <p class="text-muted">GPG keys are used to verify artifact signatures during publishing. Upload your public key so Subway can verify that artifacts were signed by you.</p>
+        <p class="text-muted">GPG keys are used to verify artifact signatures during publishing. All artifacts must be signed, and signatures are verified against your registered keys. Your key must be published to a public keyserver before it can be registered here.</p>
 
         {#if flash:gpgError}
         <div class="alert alert-danger">{flash:gpgError}</div>
@@ -112,6 +112,38 @@
             </div>
             <button type="submit" class="btn btn-primary">Add GPG Key</button>
         </form>
+
+        <div class="card bg-light mb-4">
+            <div class="card-body">
+                <h6>Setting up GPG signing</h6>
+                <ol class="mb-2">
+                    <li>Generate a key if you don't have one: <code>gpg --gen-key</code></li>
+                    <li>Find your key fingerprint: <code>gpg --list-keys --keyid-format long</code></li>
+                    <li>Publish your key to a keyserver:
+                        <pre class="bg-dark text-light p-2 rounded mt-1 mb-1"><code>gpg --keyserver keys.openpgp.org --send-keys YOUR_FINGERPRINT</code></pre>
+                        For <code>keys.openpgp.org</code>, you may also need to verify your email at <a href="https://keys.openpgp.org/upload" target="_blank">keys.openpgp.org/upload</a>.
+                    </li>
+                    <li>Export your public key and paste it above:
+                        <pre class="bg-dark text-light p-2 rounded mt-1 mb-1"><code>gpg --armor --export YOUR_FINGERPRINT</code></pre>
+                    </li>
+                    <li>Configure Maven to sign artifacts with the <code>maven-gpg-plugin</code>:
+                        <pre class="bg-dark text-light p-2 rounded mt-1 mb-0"><code>&lt;plugin&gt;
+    &lt;groupId&gt;org.apache.maven.plugins&lt;/groupId&gt;
+    &lt;artifactId&gt;maven-gpg-plugin&lt;/artifactId&gt;
+    &lt;version&gt;3.2.7&lt;/version&gt;
+    &lt;executions&gt;
+        &lt;execution&gt;
+            &lt;id&gt;sign-artifacts&lt;/id&gt;
+            &lt;phase&gt;verify&lt;/phase&gt;
+            &lt;goals&gt;&lt;goal&gt;sign&lt;/goal&gt;&lt;/goals&gt;
+        &lt;/execution&gt;
+    &lt;/executions&gt;
+&lt;/plugin&gt;</code></pre>
+                    </li>
+                </ol>
+                <p class="text-muted mb-0">Subway checks <code>keys.openpgp.org</code> and <code>keyserver.ubuntu.com</code> when you register a key. If your key was published to a different server, make sure it has propagated to one of these.</p>
+            </div>
+        </div>
 
         {#if gpgKeys.isEmpty}
         <p class="text-muted">No GPG keys registered.</p>

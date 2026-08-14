@@ -89,6 +89,14 @@ public class AccountResource extends ControllerWithUser<User> {
                 return;
             }
 
+            if (!PgpVerifier.isKeyOnKeyserver(parsed.fingerprint())) {
+                flash("gpgError", "This key was not found on any public keyserver. "
+                        + "You must publish your key before registering it here. "
+                        + "See the instructions below for how to upload your key.");
+                security();
+                return;
+            }
+
             GpgKey gpgKey = new GpgKey();
             gpgKey.user = getUser();
             gpgKey.fingerprint = parsed.fingerprint();
