@@ -258,7 +258,10 @@ class UploadsResourceTest {
                 .statusCode(200)
                 .body(containsString("Dependencies"))
                 .body(containsString("quarkus-core"))
-                .body(containsString("3.0.0"));
+                .body(containsString("3.0.0"))
+                .body(containsString("mvnrepository.com/artifact/io.quarkus/quarkus-core/3.0.0"))
+                .body(containsString("central.sonatype.com/artifact/io.quarkus/quarkus-core/3.0.0"))
+                .body(containsString("repo1.maven.org/maven2/io/quarkus/quarkus-core/3.0.0/"));
     }
 
     @Test

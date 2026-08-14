@@ -60,6 +60,7 @@
                     <th>Scope</th>
                     <th>Type</th>
                     <th>Optional</th>
+                    <th>Links</th>
                 </tr>
             </thead>
             <tbody>
@@ -71,6 +72,7 @@
                     <td>{dep.scope ?: 'compile'}</td>
                     <td>{dep.type ?: 'jar'}</td>
                     <td>{#if dep.optional}Yes{/if}</td>
+                    <td>{#if dep.version && !dep.version.endsWith('-SNAPSHOT') && !dep.version.contains('$')}<a href="https://mvnrepository.com/artifact/{dep.groupId}/{dep.artifactId}/{dep.version}" target="_blank" title="MVN Repository">mvnrepository</a> · <a href="https://central.sonatype.com/artifact/{dep.groupId}/{dep.artifactId}/{dep.version}" target="_blank" title="Sonatype Central">sonatype</a> · <a href="https://repo1.maven.org/maven2/{dep.groupId.replace('.', '/')}/{dep.artifactId}/{dep.version}/" target="_blank" title="Maven Central files">files</a>{/if}</td>
                 </tr>
                 {/for}
             </tbody>
@@ -89,6 +91,7 @@
                     <th>Version</th>
                     <th>Scope</th>
                     <th>Type</th>
+                    <th>Links</th>
                 </tr>
             </thead>
             <tbody>
@@ -99,6 +102,7 @@
                     <td>{dep.version}</td>
                     <td>{dep.scope ?: 'compile'}</td>
                     <td>{dep.type ?: 'jar'}</td>
+                    <td>{#if dep.version && !dep.version.endsWith('-SNAPSHOT') && !dep.version.contains('$')}<a href="https://mvnrepository.com/artifact/{dep.groupId}/{dep.artifactId}/{dep.version}" target="_blank" title="MVN Repository">mvnrepository</a> · <a href="https://central.sonatype.com/artifact/{dep.groupId}/{dep.artifactId}/{dep.version}" target="_blank" title="Sonatype Central">sonatype</a> · <a href="https://repo1.maven.org/maven2/{dep.groupId.replace('.', '/')}/{dep.artifactId}/{dep.version}/" target="_blank" title="Maven Central files">files</a>{/if}</td>
                 </tr>
                 {/for}
             </tbody>
