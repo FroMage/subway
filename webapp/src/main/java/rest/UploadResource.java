@@ -51,7 +51,8 @@ public class UploadResource {
     public record CommitRequest(String releaseId) {
     }
 
-    public record CommitResponse(boolean success, String message, List<String> missing) {
+    public record CommitResponse(boolean success, String message, List<String> missing,
+            List<String> errors) {
     }
 
     @POST
@@ -116,7 +117,7 @@ public class UploadResource {
         StagingRepository repo = StagingRepository.findByReleaseId(releaseId);
 
         if (repo == null) {
-            return new CommitResponse(false, "No staging repository for release " + releaseId, List.of());
+            return new CommitResponse(false, "No staging repository for release " + releaseId, List.of(), List.of());
         }
 
         List<StagingFile> files = StagingFile.findByRepository(repo);
@@ -130,25 +131,31 @@ public class UploadResource {
             }
         }
 
-        if (missing.isEmpty()) {
+        if (!missing.isEmpty()) {
+            return new CommitResponse(false, "Missing " + missing.size() + " artifacts",
+                    missing, List.of());
+        }
+
+        MavenMetadataExtractor.ValidationResult validation = metadataExtractor.extractAndValidate(repo);
+
+        repo.deployedAt = LocalDateTime.now();
+        double seconds = Duration.between(
+                repo.createdAt.atZone(ZoneId.systemDefault()).toInstant(),
+                repo.deployedAt.atZone(ZoneId.systemDefault()).toInstant()).toMillis() / 1000.0;
+
+        if (validation.success()) {
             repo.status = StagingStatus.DEPLOYED;
-            repo.deployedAt = LocalDateTime.now();
-
-            try {
-                metadataExtractor.extractMetadata(repo);
-            } catch (Exception e) {
-                log.warnf("Metadata extraction failed for %s: %s", releaseId, e.getMessage());
-            }
-
-            double seconds = Duration.between(
-                    repo.createdAt.atZone(ZoneId.systemDefault()).toInstant(),
-                    repo.deployedAt.atZone(ZoneId.systemDefault()).toInstant()).toMillis() / 1000.0;
             String msg = String.format("v2 upload: %d files, %s in %.1fs",
                     files.size(), humanReadableSize(totalBytes), seconds);
             log.info(msg);
-            return new CommitResponse(true, msg, List.of());
+            return new CommitResponse(true, msg, List.of(), List.of());
         } else {
-            return new CommitResponse(false, "Missing " + missing.size() + " artifacts", missing);
+            repo.status = StagingStatus.FAILED;
+            repo.errorsJson = MavenMetadataExtractor.toErrorsJson(validation.errors());
+            String msg = String.format("Validation failed with %d error(s)",
+                    validation.errors().size());
+            log.warnf("v2 commit failed for %s: %s", releaseId, msg);
+            return new CommitResponse(false, msg, List.of(), validation.errors());
         }
     }
 

@@ -73,7 +73,9 @@ class UploadResourceTest {
     @Test
     void asyncStreamUpload() throws Exception {
         String releaseId = "rest-test-async-stream";
-        byte[] pomContent = "<project/>".getBytes(StandardCharsets.UTF_8);
+        byte[] pomContent = ("<project><modelVersion>4.0.0</modelVersion>"
+                + "<groupId>io.quarkus.test</groupId><artifactId>async-stream</artifactId>"
+                + "<version>1.0</version></project>").getBytes(StandardCharsets.UTF_8);
         byte[] jarContent = "fake-jar-bytes".getBytes(StandardCharsets.UTF_8);
 
         String pomPath = "io/quarkus/test/async-stream/1.0/stream-1.0.pom";
@@ -93,6 +95,44 @@ class UploadResourceTest {
         CommitResult commit = subwayClient.commit(releaseId);
         assertThat(commit.success()).isTrue();
         assertThat(commit.missing()).isEmpty();
+    }
+
+    @Test
+    void commitFailsWhenPomIsUnparseable() throws Exception {
+        String releaseId = "rest-test-bad-pom";
+        byte[] badPom = "this is not xml".getBytes(StandardCharsets.UTF_8);
+        String pomPath = "io/quarkus/test/bad-pom/1.0/bad-pom-1.0.pom";
+
+        List<ManifestEntry> manifest = List.of(ManifestEntry.of(pomPath, badPom));
+        subwayClient.negotiate(releaseId, manifest);
+        subwayClient.upload(releaseId, List.of(new UploadEntry(pomPath, badPom)));
+
+        CommitResult commit = subwayClient.commit(releaseId);
+        assertThat(commit.success()).isFalse();
+        assertThat(commit.errors()).isNotEmpty();
+        assertThat(commit.errors().get(0)).contains("Failed to resolve POM");
+    }
+
+    @Test
+    void commitFailsWhenDependencyMissing() throws Exception {
+        String releaseId = "rest-test-missing-dep";
+        byte[] pomContent = ("<project><modelVersion>4.0.0</modelVersion>"
+                + "<groupId>io.quarkus.test</groupId><artifactId>missing-dep</artifactId>"
+                + "<version>1.0</version>"
+                + "<dependencies><dependency>"
+                + "<groupId>com.nonexistent</groupId><artifactId>does-not-exist</artifactId>"
+                + "<version>99.99.99</version>"
+                + "</dependency></dependencies></project>").getBytes(StandardCharsets.UTF_8);
+        String pomPath = "com/test/missing-dep/1.0/missing-dep-1.0.pom";
+
+        List<ManifestEntry> manifest = List.of(ManifestEntry.of(pomPath, pomContent));
+        subwayClient.negotiate(releaseId, manifest);
+        subwayClient.upload(releaseId, List.of(new UploadEntry(pomPath, pomContent)));
+
+        CommitResult commit = subwayClient.commit(releaseId);
+        assertThat(commit.success()).isFalse();
+        assertThat(commit.errors()).isNotEmpty();
+        assertThat(commit.errors().get(0)).contains("not available");
     }
 
     @Test

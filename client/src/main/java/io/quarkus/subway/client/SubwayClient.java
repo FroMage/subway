@@ -235,9 +235,14 @@ public class SubwayClient implements Closeable {
     private static CommitResult parseCommitResponse(String body) {
         boolean success = body.contains("\"success\":true");
         String message = parseJsonString(body, "message");
+        List<String> missing = parseJsonStringArray(body, "missing");
+        List<String> errors = parseJsonStringArray(body, "errors");
+        return new CommitResult(success, message, missing, errors);
+    }
 
-        List<String> missing = new ArrayList<>();
-        int idx = body.indexOf("\"missing\"");
+    private static List<String> parseJsonStringArray(String body, String key) {
+        List<String> result = new ArrayList<>();
+        int idx = body.indexOf("\"" + key + "\"");
         if (idx >= 0) {
             int arrStart = body.indexOf("[", idx);
             int arrEnd = body.indexOf("]", arrStart);
@@ -246,13 +251,12 @@ public class SubwayClient implements Closeable {
                 for (String part : arr.split(",")) {
                     String trimmed = part.trim();
                     if (trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
-                        missing.add(trimmed.substring(1, trimmed.length() - 1));
+                        result.add(trimmed.substring(1, trimmed.length() - 1));
                     }
                 }
             }
         }
-
-        return new CommitResult(success, message, missing);
+        return result;
     }
 
     private static int parseJsonInt(String json, String key) {

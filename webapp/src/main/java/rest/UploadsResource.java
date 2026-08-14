@@ -38,7 +38,7 @@ public class UploadsResource extends ControllerWithUser<User> {
 
     public record UploadSummary(long id, String releaseId, LocalDateTime createdAt,
             LocalDateTime deployedAt, String originIp, String status,
-            int fileCount, long totalSize) {
+            int fileCount, long totalSize, List<String> errors) {
     }
 
     public record DirectoryEntry(String name, String fullPath, boolean directory, boolean viewable,
@@ -75,12 +75,17 @@ public class UploadsResource extends ControllerWithUser<User> {
         List<StagingRepository> repos = StagingRepository.findByUserOrderByCreatedAtDesc(getUser());
         List<UploadSummary> summaries = repos.stream().map(r -> {
             List<StagingFile> files = StagingFile.findByRepository(r);
-            long totalSize = files.stream().filter(f -> f.receivedAt != null).mapToLong(f -> f.size).sum();
-            int fileCount = (int) files.stream().filter(f -> f.receivedAt != null).count();
-            return new UploadSummary(r.id, r.releaseId, r.createdAt, r.deployedAt,
-                    r.originIp, r.status.name(), fileCount, totalSize);
+            return toSummary(r, files);
         }).toList();
         return Templates.list(getUser(), summaries);
+    }
+
+    private static UploadSummary toSummary(StagingRepository repo, List<StagingFile> files) {
+        List<StagingFile> received = files.stream().filter(f -> f.receivedAt != null).toList();
+        long totalSize = received.stream().mapToLong(f -> f.size).sum();
+        List<String> errors = parseJson(repo.errorsJson, new TypeReference<>() {});
+        return new UploadSummary(repo.id, repo.releaseId, repo.createdAt, repo.deployedAt,
+                repo.originIp, repo.status.name(), received.size(), totalSize, errors);
     }
 
     @Path("/{id}")
@@ -117,11 +122,8 @@ public class UploadsResource extends ControllerWithUser<User> {
 
         List<BreadcrumbEntry> breadcrumbs = buildBreadcrumbs(filePath);
 
-        List<StagingFile> receivedFiles = StagingFile.findByRepository(repo).stream()
-                .filter(f -> f.receivedAt != null).toList();
-        long totalSize = receivedFiles.stream().mapToLong(f -> f.size).sum();
-        UploadSummary summary = new UploadSummary(repo.id, repo.releaseId, repo.createdAt,
-                repo.deployedAt, repo.originIp, repo.status.name(), receivedFiles.size(), totalSize);
+        List<StagingFile> allFiles = StagingFile.findByRepository(repo);
+        UploadSummary summary = toSummary(repo, allFiles);
 
         return Templates.viewFile(getUser(), summary, filePath, fileName, content, viewable,
                 file.size, breadcrumbs, parentPath);
@@ -160,11 +162,10 @@ public class UploadsResource extends ControllerWithUser<User> {
             return detail(id);
         }
 
-        List<StagingFile> receivedFiles = StagingFile.findByRepository(repo).stream()
+        List<StagingFile> allFiles = StagingFile.findByRepository(repo);
+        UploadSummary summary = toSummary(repo, allFiles);
+        List<StagingFile> receivedFiles = allFiles.stream()
                 .filter(f -> f.receivedAt != null).toList();
-        long totalSize = receivedFiles.stream().mapToLong(f -> f.size).sum();
-        UploadSummary summary = new UploadSummary(repo.id, repo.releaseId, repo.createdAt,
-                repo.deployedAt, repo.originIp, repo.status.name(), receivedFiles.size(), totalSize);
 
         List<MavenMetadataExtractor.DepInfo> dependencies = parseJson(module.dependenciesJson,
                 new TypeReference<>() {});
@@ -252,9 +253,7 @@ public class UploadsResource extends ControllerWithUser<User> {
         List<BreadcrumbEntry> breadcrumbs = buildBreadcrumbs(
                 prefix.endsWith("/") ? prefix.substring(0, prefix.length() - 1) : prefix);
 
-        long totalSize = receivedFiles.stream().mapToLong(f -> f.size).sum();
-        UploadSummary summary = new UploadSummary(repo.id, repo.releaseId, repo.createdAt,
-                repo.deployedAt, repo.originIp, repo.status.name(), receivedFiles.size(), totalSize);
+        UploadSummary summary = toSummary(repo, allFiles);
 
         List<ModuleSummary> modules = ModuleMetadata.findByRepository(repo).stream()
                 .map(m -> new ModuleSummary(m.id, m.groupId, m.artifactId, m.version,

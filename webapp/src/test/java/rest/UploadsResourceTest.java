@@ -296,6 +296,36 @@ class UploadsResourceTest {
     }
 
     @Test
+    void failedUploadShowsErrorsOnDetailPage() {
+        long failedId = QuarkusTransaction.requiringNew().call(() -> {
+            User user = User.find("email", "google@example.com").firstResult();
+
+            StagingRepository repo = new StagingRepository();
+            repo.user = user;
+            repo.releaseId = "test-failed-release";
+            repo.createdAt = LocalDateTime.now();
+            repo.status = StagingRepository.StagingStatus.FAILED;
+            repo.originIp = "127.0.0.1";
+            repo.errorsJson = "[\"Failed to resolve POM test.pom\",\"dep:missing:1.0 not available\"]";
+            repo.persist();
+
+            createFile(repo, "io/test/fail/1.0/fail-1.0.pom", "<project/>".getBytes(StandardCharsets.UTF_8));
+            return repo.id;
+        });
+
+        given()
+                .filter(cookieFilter)
+                .get("/uploads/" + failedId)
+                .then()
+                .statusCode(200)
+                .body(containsString("FAILED"))
+                .body(containsString("bg-danger"))
+                .body(containsString("Validation Errors"))
+                .body(containsString("Failed to resolve POM test.pom"))
+                .body(containsString("dep:missing:1.0 not available"));
+    }
+
+    @Test
     void uploadListShowsUpload() {
         given()
                 .filter(cookieFilter)

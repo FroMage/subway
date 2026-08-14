@@ -22,7 +22,7 @@
         {#for upload in uploads}
         <tr>
             <td>{upload.releaseId}</td>
-            <td><span class="badge bg-{upload.status == 'DEPLOYED' ? 'success' : 'warning'}">{upload.status}</span></td>
+            <td><span class="badge bg-{upload.status == 'DEPLOYED' ? 'success' : (upload.status == 'FAILED' ? 'danger' : 'warning')}">{upload.status}</span></td>
             <td>{upload.fileCount}</td>
             <td>{upload.totalSize.humanSize()}</td>
             <td>{upload.originIp ?: '—'}</td>

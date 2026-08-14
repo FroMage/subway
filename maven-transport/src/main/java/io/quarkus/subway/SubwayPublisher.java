@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
+import io.quarkus.subway.client.CommitResult;
 import io.quarkus.subway.client.ManifestEntry;
 import io.quarkus.subway.client.SubwayClient;
 import io.quarkus.subway.client.NegotiateResult;
@@ -68,7 +69,16 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
                 }
             }
 
-            client.commit(releaseId);
+            CommitResult commitResult = client.commit(releaseId);
+            if (!commitResult.success()) {
+                if (!commitResult.errors().isEmpty()) {
+                    log.error("Subway: validation failed for release '{}':", releaseId);
+                    for (String error : commitResult.errors()) {
+                        log.error("  - {}", error);
+                    }
+                }
+                throw new PublishFailedException(commitResult.message());
+            }
         }
 
         log.info("Subway: release '{}' published successfully", releaseId);

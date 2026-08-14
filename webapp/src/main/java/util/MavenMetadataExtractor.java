@@ -12,10 +12,13 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Blob;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.transaction.Transactional;
@@ -23,6 +26,7 @@ import jakarta.transaction.Transactional;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import model.CentralArtifactCache;
 import model.ModuleMetadata;
 import model.StagingFile;
 import model.StagingRepository;
@@ -51,28 +55,42 @@ public class MavenMetadataExtractor {
     private static final String MAVEN_CENTRAL = "https://repo1.maven.org/maven2/";
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
+    public record ValidationResult(List<String> errors) {
+        public boolean success() {
+            return errors.isEmpty();
+        }
+    }
+
     @Transactional
-    public void extractMetadata(StagingRepository repo) {
+    public ValidationResult extractAndValidate(StagingRepository repo) {
+        List<String> errors = new ArrayList<>();
+
         List<StagingFile> files = StagingFile.findByRepository(repo);
         Map<String, byte[]> pomCache = new HashMap<>();
+        Set<String> allStagingPaths = new HashSet<>();
 
         for (StagingFile sf : files) {
-            if (sf.receivedAt != null && sf.path.endsWith(".pom")) {
-                byte[] content = readBlob(sf.content);
-                if (content != null) {
-                    pomCache.put(sf.path, content);
+            if (sf.receivedAt != null) {
+                allStagingPaths.add(sf.path);
+                if (sf.path.endsWith(".pom")) {
+                    byte[] content = readBlob(sf.content);
+                    if (content != null) {
+                        pomCache.put(sf.path, content);
+                    }
                 }
             }
         }
 
         if (pomCache.isEmpty()) {
-            return;
+            return new ValidationResult(errors);
         }
 
         ModelBuilder modelBuilder = new DefaultModelBuilderFactory().newInstance();
         HttpClient httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
                 .build();
+
+        List<Model> effectiveModels = new ArrayList<>();
 
         for (Map.Entry<String, byte[]> entry : pomCache.entrySet()) {
             String path = entry.getKey();
@@ -93,11 +111,105 @@ public class MavenMetadataExtractor {
                 Model rawModel = result.getRawModel();
 
                 persistModule(repo, effectiveModel, rawModel, true);
+                effectiveModels.add(effectiveModel);
             } catch (ModelBuildingException e) {
-                log.warnf("Failed to build effective POM for %s: %s", path, e.getMessage());
+                String errorMsg = "Failed to resolve POM " + path + ": " + summarizeModelError(e);
+                errors.add(errorMsg);
+                log.warnf(errorMsg);
                 persistFromRawPom(repo, pomBytes, path);
             }
         }
+
+        for (Model model : effectiveModels) {
+            String moduleGav = model.getGroupId() + ":" + model.getArtifactId() + ":" + model.getVersion();
+            for (Dependency dep : model.getDependencies()) {
+                if ("test".equals(dep.getScope()) || "system".equals(dep.getScope())
+                        || "provided".equals(dep.getScope())) {
+                    continue;
+                }
+                String depGav = dep.getGroupId() + ":" + dep.getArtifactId() + ":" + dep.getVersion();
+                if (!isDependencyAvailable(dep, allStagingPaths, pomCache, httpClient)) {
+                    errors.add(moduleGav + " depends on " + depGav + " which is not available");
+                }
+            }
+        }
+
+        return new ValidationResult(errors);
+    }
+
+    private boolean isDependencyAvailable(Dependency dep, Set<String> allStagingPaths,
+            Map<String, byte[]> pomCache, HttpClient httpClient) {
+        String groupId = dep.getGroupId();
+        String artifactId = dep.getArtifactId();
+        String version = dep.getVersion();
+
+        if (version == null || version.isEmpty()) {
+            return true;
+        }
+
+        String type = dep.getType();
+        if (type == null || type.isEmpty()) {
+            type = "jar";
+        }
+        String ext = "pom".equals(type) ? "pom" : type;
+
+        String path = toArtifactPath(groupId, artifactId, version, ext);
+        if (allStagingPaths.contains(path)) {
+            return true;
+        }
+
+        if (version.endsWith("-SNAPSHOT")) {
+            String prefix = groupId.replace('.', '/') + "/" + artifactId + "/";
+            for (String p : allStagingPaths) {
+                if (p.startsWith(prefix) && p.endsWith("." + ext)
+                        && p.contains("/" + artifactId + "-")) {
+                    return true;
+                }
+            }
+        }
+
+        if (CentralArtifactCache.exists(groupId, artifactId, version)) {
+            return true;
+        }
+
+        if (existsInCentral(groupId, artifactId, version, ext, httpClient)) {
+            CentralArtifactCache.cache(groupId, artifactId, version);
+            return true;
+        }
+
+        return false;
+    }
+
+    private boolean existsInCentral(String groupId, String artifactId, String version,
+            String ext, HttpClient httpClient) {
+        if (version.endsWith("-SNAPSHOT")) {
+            return false;
+        }
+        String path = toArtifactPath(groupId, artifactId, version, ext);
+        try {
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(MAVEN_CENTRAL + path))
+                    .method("HEAD", HttpRequest.BodyPublishers.noBody())
+                    .timeout(Duration.ofSeconds(15))
+                    .build();
+            HttpResponse<Void> response = httpClient.send(request,
+                    HttpResponse.BodyHandlers.discarding());
+            return response.statusCode() == 200;
+        } catch (IOException | InterruptedException e) {
+            log.debugf("Failed to check %s in Maven Central: %s", path, e.getMessage());
+            return false;
+        }
+    }
+
+    private static String toArtifactPath(String groupId, String artifactId, String version, String ext) {
+        return groupId.replace('.', '/') + "/" + artifactId + "/" + version
+                + "/" + artifactId + "-" + version + "." + ext;
+    }
+
+    private static String summarizeModelError(ModelBuildingException e) {
+        String msg = e.getMessage();
+        int idx = msg.indexOf('\n');
+        return idx > 0 ? msg.substring(0, idx) : msg;
     }
 
     private void persistModule(StagingRepository repo, Model effectiveModel, Model rawModel,
@@ -182,6 +294,17 @@ public class MavenMetadataExtractor {
         try {
             String json = MAPPER.writeValueAsString(obj);
             return "[]".equals(json) ? null : json;
+        } catch (JsonProcessingException e) {
+            return null;
+        }
+    }
+
+    public static String toErrorsJson(List<String> errors) {
+        if (errors == null || errors.isEmpty()) {
+            return null;
+        }
+        try {
+            return MAPPER.writeValueAsString(errors);
         } catch (JsonProcessingException e) {
             return null;
         }

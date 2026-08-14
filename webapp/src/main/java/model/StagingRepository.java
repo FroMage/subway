@@ -3,6 +3,7 @@ package model;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -19,7 +20,8 @@ public class StagingRepository extends PanacheEntity {
 
     public enum StagingStatus {
         OPEN,
-        DEPLOYED
+        DEPLOYED,
+        FAILED
     }
 
     @ManyToOne(optional = false)
@@ -36,6 +38,9 @@ public class StagingRepository extends PanacheEntity {
 
     @Enumerated(EnumType.STRING)
     public StagingStatus status;
+
+    @Column(columnDefinition = "text")
+    public String errorsJson;
 
     @OneToMany(mappedBy = "stagingRepository")
     public List<StagingFile> files;
