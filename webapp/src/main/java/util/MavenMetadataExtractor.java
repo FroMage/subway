@@ -90,8 +90,9 @@ public class MavenMetadataExtractor {
 
                 ModelBuildingResult result = modelBuilder.build(request);
                 Model effectiveModel = result.getEffectiveModel();
+                Model rawModel = result.getRawModel();
 
-                persistModule(repo, effectiveModel, true);
+                persistModule(repo, effectiveModel, rawModel, true);
             } catch (ModelBuildingException e) {
                 log.warnf("Failed to build effective POM for %s: %s", path, e.getMessage());
                 persistFromRawPom(repo, pomBytes, path);
@@ -99,38 +100,41 @@ public class MavenMetadataExtractor {
         }
     }
 
-    private void persistModule(StagingRepository repo, Model model, boolean resolved) {
+    private void persistModule(StagingRepository repo, Model effectiveModel, Model rawModel,
+            boolean resolved) {
         ModuleMetadata meta = new ModuleMetadata();
         meta.stagingRepository = repo;
-        meta.groupId = model.getGroupId();
-        meta.artifactId = model.getArtifactId();
-        meta.version = model.getVersion();
-        meta.packaging = model.getPackaging();
-        meta.name = model.getName();
-        meta.description = model.getDescription();
+        meta.groupId = effectiveModel.getGroupId();
+        meta.artifactId = effectiveModel.getArtifactId();
+        meta.version = effectiveModel.getVersion();
+        meta.packaging = effectiveModel.getPackaging();
+        meta.name = effectiveModel.getName();
+        meta.description = effectiveModel.getDescription();
         meta.resolutionSuccessful = resolved;
 
-        if (model.getParent() != null) {
-            meta.parentGroupId = model.getParent().getGroupId();
-            meta.parentArtifactId = model.getParent().getArtifactId();
-            meta.parentVersion = model.getParent().getVersion();
+        if (effectiveModel.getParent() != null) {
+            meta.parentGroupId = effectiveModel.getParent().getGroupId();
+            meta.parentArtifactId = effectiveModel.getParent().getArtifactId();
+            meta.parentVersion = effectiveModel.getParent().getVersion();
         }
 
-        meta.dependenciesJson = toJson(model.getDependencies().stream()
+        meta.dependenciesJson = toJson(effectiveModel.getDependencies().stream()
                 .map(MavenMetadataExtractor::toDep).toList());
 
-        if (model.getDependencyManagement() != null) {
+        boolean rawHasManagedDeps = rawModel.getDependencyManagement() != null
+                && !rawModel.getDependencyManagement().getDependencies().isEmpty();
+        if (rawHasManagedDeps && effectiveModel.getDependencyManagement() != null) {
             meta.managedDependenciesJson = toJson(
-                    model.getDependencyManagement().getDependencies().stream()
+                    effectiveModel.getDependencyManagement().getDependencies().stream()
                             .map(MavenMetadataExtractor::toDep).toList());
         }
 
-        meta.licensesJson = toJson(model.getLicenses().stream()
+        meta.licensesJson = toJson(effectiveModel.getLicenses().stream()
                 .map(l -> new LicenseInfo(l.getName(), l.getUrl())).toList());
 
-        meta.javaVersion = extractJavaVersion(model);
-        if (model.getScm() != null) {
-            meta.scmUrl = model.getScm().getUrl();
+        meta.javaVersion = extractJavaVersion(effectiveModel);
+        if (effectiveModel.getScm() != null) {
+            meta.scmUrl = effectiveModel.getScm().getUrl();
         }
 
         meta.persist();
@@ -147,7 +151,7 @@ public class MavenMetadataExtractor {
             if (rawModel.getVersion() == null && rawModel.getParent() != null) {
                 rawModel.setVersion(rawModel.getParent().getVersion());
             }
-            persistModule(repo, rawModel, false);
+            persistModule(repo, rawModel, rawModel, false);
         } catch (Exception e) {
             log.warnf("Failed to parse raw POM %s: %s", path, e.getMessage());
         }

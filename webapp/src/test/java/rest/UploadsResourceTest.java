@@ -283,6 +283,19 @@ class UploadsResourceTest {
     }
 
     @Test
+    void moduleDetailShowsPublishedFiles() {
+        given()
+                .filter(cookieFilter)
+                .get("/uploads/" + uploadId + "/module/" + moduleId)
+                .then()
+                .statusCode(200)
+                .body(containsString("Published Files"))
+                .body(containsString("browse-1.0.pom"))
+                .body(containsString("browse-1.0.jar"))
+                .body(containsString("Download"));
+    }
+
+    @Test
     void uploadListShowsUpload() {
         given()
                 .filter(cookieFilter)

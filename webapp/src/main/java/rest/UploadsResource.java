@@ -67,7 +67,8 @@ public class UploadsResource extends ControllerWithUser<User> {
         public static native TemplateInstance moduleDetail(User user, UploadSummary upload,
                 ModuleMetadata module, List<MavenMetadataExtractor.DepInfo> dependencies,
                 List<MavenMetadataExtractor.DepInfo> managedDependencies,
-                List<MavenMetadataExtractor.LicenseInfo> licenses);
+                List<MavenMetadataExtractor.LicenseInfo> licenses,
+                List<DirectoryEntry> files, Long parentModuleId);
     }
 
     public TemplateInstance list() {
@@ -172,7 +173,28 @@ public class UploadsResource extends ControllerWithUser<User> {
         List<MavenMetadataExtractor.LicenseInfo> licenses = parseJson(module.licensesJson,
                 new TypeReference<>() {});
 
-        return Templates.moduleDetail(getUser(), summary, module, dependencies, managedDependencies, licenses);
+        String modulePrefix = module.groupId.replace('.', '/') + "/" + module.artifactId + "/";
+        List<DirectoryEntry> files = receivedFiles.stream()
+                .filter(f -> f.path.startsWith(modulePrefix))
+                .sorted(Comparator.comparing(f -> f.path))
+                .map(f -> {
+                    String fileName = f.path.substring(f.path.lastIndexOf('/') + 1);
+                    return new DirectoryEntry(fileName, f.path, false, isTextFile(f.path),
+                            f.size, f.sha256, f.receivedAt);
+                })
+                .toList();
+
+        Long parentModuleId = null;
+        if (module.parentGroupId != null) {
+            ModuleMetadata parent = ModuleMetadata.findByRepositoryAndGav(repo,
+                    module.parentGroupId, module.parentArtifactId, module.parentVersion);
+            if (parent != null) {
+                parentModuleId = parent.id;
+            }
+        }
+
+        return Templates.moduleDetail(getUser(), summary, module, dependencies, managedDependencies,
+                licenses, files, parentModuleId);
     }
 
     private static <T> List<T> parseJson(String json, TypeReference<List<T>> typeRef) {
