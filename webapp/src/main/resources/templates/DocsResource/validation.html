@@ -53,16 +53,8 @@
 <div class="card mb-4">
     <div class="card-header"><h5 class="mb-0">Required artifacts</h5></div>
     <div class="card-body">
-        <p>For each module with non-POM packaging (e.g. <code>jar</code>, <code>war</code>), the following artifacts must be present:</p>
-        <table class="table table-sm mb-0">
-            <thead><tr><th>Artifact</th><th>Example</th></tr></thead>
-            <tbody>
-                <tr><td>Main artifact</td><td><code>mylib-1.0.jar</code></td></tr>
-                <tr><td>Sources JAR</td><td><code>mylib-1.0-sources.jar</code></td></tr>
-                <tr><td>Javadoc JAR</td><td><code>mylib-1.0-javadoc.jar</code></td></tr>
-            </tbody>
-        </table>
-        <p class="text-muted mt-2 mb-0">Modules with <code>&lt;packaging&gt;pom&lt;/packaging&gt;</code> (parent POMs, BOMs) are exempt from these checks.</p>
+        <p>For each module with non-POM packaging (e.g. <code>jar</code>, <code>war</code>), the main artifact must be present (e.g. <code>mylib-1.0.jar</code>).</p>
+        <p class="text-muted mb-0">Modules with <code>&lt;packaging&gt;pom&lt;/packaging&gt;</code> (parent POMs, BOMs) are exempt. Sources and javadoc JARs are not required — some modules (data JARs, documentation modules) legitimately don't produce them.</p>
     </div>
 </div>
 
@@ -94,7 +86,7 @@
 <div class="card mb-4">
     <div class="card-header"><h5 class="mb-0">Enabling the required plugins</h5></div>
     <div class="card-body">
-        <p>To pass all validation checks, your Maven build must produce sources JARs, javadoc JARs, and GPG signatures alongside your main artifacts. These are not enabled by default — you need to configure three plugins.</p>
+        <p>To pass all validation checks, your Maven build must produce GPG signatures for every artifact. This is not enabled by default — you need to configure the <code>maven-gpg-plugin</code>.</p>
 
         <h6>Minimal <code>pom.xml</code></h6>
         <p>This example shows only the sections required for Subway validation. Add them to your existing POM:</p>
@@ -129,32 +121,6 @@
 
     &lt;build&gt;
         &lt;plugins&gt;
-            &lt;!-- Sources JAR --&gt;
-            &lt;plugin&gt;
-                &lt;groupId&gt;org.apache.maven.plugins&lt;/groupId&gt;
-                &lt;artifactId&gt;maven-source-plugin&lt;/artifactId&gt;
-                &lt;version&gt;3.3.1&lt;/version&gt;
-                &lt;executions&gt;
-                    &lt;execution&gt;
-                        &lt;id&gt;attach-sources&lt;/id&gt;
-                        &lt;goals&gt;&lt;goal&gt;jar-no-fork&lt;/goal&gt;&lt;/goals&gt;
-                    &lt;/execution&gt;
-                &lt;/executions&gt;
-            &lt;/plugin&gt;
-
-            &lt;!-- Javadoc JAR --&gt;
-            &lt;plugin&gt;
-                &lt;groupId&gt;org.apache.maven.plugins&lt;/groupId&gt;
-                &lt;artifactId&gt;maven-javadoc-plugin&lt;/artifactId&gt;
-                &lt;version&gt;3.11.2&lt;/version&gt;
-                &lt;executions&gt;
-                    &lt;execution&gt;
-                        &lt;id&gt;attach-javadocs&lt;/id&gt;
-                        &lt;goals&gt;&lt;goal&gt;jar&lt;/goal&gt;&lt;/goals&gt;
-                    &lt;/execution&gt;
-                &lt;/executions&gt;
-            &lt;/plugin&gt;
-
             &lt;!-- GPG signatures --&gt;
             &lt;plugin&gt;
                 &lt;groupId&gt;org.apache.maven.plugins&lt;/groupId&gt;
@@ -172,13 +138,13 @@
     &lt;/build&gt;
 &lt;/project&gt;</code></pre>
 
-        <h6 class="mt-4">Using a parent POM that already configures these</h6>
-        <p>Many community parent POMs (such as <code>io.quarkiverse:quarkiverse-parent</code> or <code>org.sonatype.oss:oss-parent</code>) already configure the source, javadoc, and GPG plugins inside a <code>release</code> profile. If your project inherits from one of these, you can activate them without adding any plugin configuration:</p>
+        <h6 class="mt-4">Using a parent POM that already configures this</h6>
+        <p>Many community parent POMs (such as <code>io.quarkiverse:quarkiverse-parent</code> or <code>org.sonatype.oss:oss-parent</code>) already configure the GPG plugin inside a <code>release</code> profile. If your project inherits from one of these, you can activate it without adding any plugin configuration:</p>
         <pre class="bg-dark text-light p-3 rounded"><code>mvn deploy -Prelease</code></pre>
         <p>Check your parent POM's documentation to see which profile name to use. Common names are <code>release</code>, <code>deploy</code>, and <code>ossrh</code>.</p>
 
         <h6 class="mt-4">SNAPSHOTs</h6>
-        <p class="mb-0">Subway applies the same validation requirements to SNAPSHOT and release versions. Sources, javadoc, and GPG signatures are always required.</p>
+        <p class="mb-0">Subway applies the same validation requirements to SNAPSHOT and release versions. GPG signatures are always required.</p>
     </div>
 </div>
 
@@ -186,6 +152,7 @@
     <div class="card-header"><h5 class="mb-0">What Subway does not check</h5></div>
     <div class="card-body">
         <ul class="mb-0">
+            <li><strong>Sources and javadoc JARs</strong> are not required. Some modules (data JARs, documentation modules) don't produce them, and Maven Central does not strictly enforce their presence.</li>
             <li><strong>Checksum files</strong> (<code>.md5</code>, <code>.sha1</code>) are not required in the upload. Subway verifies integrity via SHA-256 during upload and can generate these when publishing downstream.</li>
             <li><strong>Bytecode or JAR contents</strong> are not inspected. Subway does not verify that the JAR contains valid class files or that the sources/javadoc match the main artifact.</li>
         </ul>

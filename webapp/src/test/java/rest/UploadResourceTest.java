@@ -443,27 +443,6 @@ class UploadResourceTest {
         assertThat(commit.errors()).anyMatch(e -> e.contains("Missing GPG signature"));
     }
 
-    @Test
-    void commitFailsWhenSourcesOrJavadocMissing() throws Exception {
-        String releaseId = "rest-test-missing-sources";
-        byte[] pomContent = validPom("io.quarkus.test", "no-sources", "1.0");
-        byte[] jarContent = "fake-jar".getBytes(StandardCharsets.UTF_8);
-
-        String base = "io/quarkus/test/no-sources/1.0/no-sources-1.0";
-        List<ManifestEntry> manifest = new ArrayList<>();
-        List<UploadEntry> uploads = new ArrayList<>();
-        addSigned(base + ".pom", pomContent, manifest, uploads);
-        addSigned(base + ".jar", jarContent, manifest, uploads);
-
-        subwayClient.negotiate(releaseId, manifest);
-        subwayClient.upload(releaseId, uploads);
-
-        CommitResult commit = subwayClient.commit(releaseId);
-        assertThat(commit.success()).isFalse();
-        assertThat(commit.errors()).anyMatch(e -> e.contains("missing required artifact: sources jar"));
-        assertThat(commit.errors()).anyMatch(e -> e.contains("missing required artifact: javadoc jar"));
-    }
-
     // --- auth tests ---
 
     @Test

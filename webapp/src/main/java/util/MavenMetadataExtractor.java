@@ -184,12 +184,6 @@ public class MavenMetadataExtractor {
             if (!hasArtifact(model, "." + ext, allPaths)) {
                 errors.add(gav + " is missing required artifact: " + ext);
             }
-            if (!hasArtifact(model, "-sources.jar", allPaths)) {
-                errors.add(gav + " is missing required artifact: sources jar");
-            }
-            if (!hasArtifact(model, "-javadoc.jar", allPaths)) {
-                errors.add(gav + " is missing required artifact: javadoc jar");
-            }
         }
     }
 
