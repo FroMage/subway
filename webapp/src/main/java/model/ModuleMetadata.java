@@ -40,6 +40,11 @@ public class ModuleMetadata extends PanacheEntity {
     @Column(columnDefinition = "text")
     public String licensesJson;
 
+    public String url;
+
+    @Column(columnDefinition = "text")
+    public String developersJson;
+
     public String javaVersion;
 
     public String scmUrl;

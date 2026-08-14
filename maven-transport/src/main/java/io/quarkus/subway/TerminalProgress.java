@@ -107,7 +107,11 @@ class TerminalProgress {
     }
 
     void onValidationProgress(String phase, int current, int total, String name) {
-        String stageName = "parse".equals(phase) ? "Parsing POMs" : "Checking deps";
+        String stageName = switch (phase) {
+            case "parse" -> "Parsing POMs";
+            case "signature" -> "Checking sigs";
+            default -> "Checking deps";
+        };
         String shortName = name;
         if (shortName.length() > 40) {
             shortName = shortName.substring(shortName.length() - 40);

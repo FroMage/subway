@@ -89,4 +89,60 @@
         {/if}
     </div>
 </div>
+
+<div class="card mb-4">
+    <div class="card-header">
+        <h5 class="mb-0">GPG Keys</h5>
+    </div>
+    <div class="card-body">
+        <p class="text-muted">GPG keys are used to verify artifact signatures during publishing. Upload your public key so Subway can verify that artifacts were signed by you.</p>
+
+        {#if flash:gpgError}
+        <div class="alert alert-danger">{flash:gpgError}</div>
+        {/if}
+        {#if flash:gpgSuccess}
+        <div class="alert alert-success">{flash:gpgSuccess}</div>
+        {/if}
+
+        <form method="post" action="{uri:AccountResource.addGpgKey(null)}" class="mb-4">
+            {#authenticityToken /}
+            <div class="mb-2">
+                <textarea class="form-control font-monospace" name="publicKey" rows="6"
+                          placeholder="-----BEGIN PGP PUBLIC KEY BLOCK-----&#10;...&#10;-----END PGP PUBLIC KEY BLOCK-----" required></textarea>
+            </div>
+            <button type="submit" class="btn btn-primary">Add GPG Key</button>
+        </form>
+
+        {#if gpgKeys.isEmpty}
+        <p class="text-muted">No GPG keys registered.</p>
+        {#else}
+        <table class="table" id="gpgKeyTable">
+            <thead>
+                <tr>
+                    <th>Fingerprint</th>
+                    <th>User IDs</th>
+                    <th>Added</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {#for key in gpgKeys}
+                <tr>
+                    <td><code>{key.fingerprint}</code></td>
+                    <td>{#for uid in key.userIds}{uid}{#if !uid_isLast}<br>{/if}{/for}</td>
+                    <td>{key.createdAt.format()}</td>
+                    <td>
+                        <form method="post" action="{uri:AccountResource.deleteGpgKey(0)}" style="display:inline">
+                            {#authenticityToken /}
+                            <input type="hidden" name="keyId" value="{key.id}">
+                            <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                        </form>
+                    </td>
+                </tr>
+                {/for}
+            </tbody>
+        </table>
+        {/if}
+    </div>
+</div>
 {/include}

@@ -162,6 +162,11 @@ public class UploadResource {
                                 public void onDependencyChecked(int current, int total, String name) {
                                     emitter.emit(progressEvent("dependency", current, total, name));
                                 }
+
+                                @Override
+                                public void onSignatureChecked(int current, int total, String name) {
+                                    emitter.emit(progressEvent("signature", current, total, name));
+                                }
                             };
 
                     MavenMetadataExtractor.ValidationResult validation =

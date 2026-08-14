@@ -27,11 +27,13 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import model.CentralArtifactCache;
+import model.GpgKey;
 import model.ModuleMetadata;
 import model.StagingFile;
 import model.StagingRepository;
 
 import org.apache.maven.model.Dependency;
+import org.apache.maven.model.Developer;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Parent;
 import org.apache.maven.model.Repository;
@@ -64,6 +66,7 @@ public class MavenMetadataExtractor {
     public interface ValidationProgress {
         void onPomParsed(int current, int total, String name);
         void onDependencyChecked(int current, int total, String name);
+        void onSignatureChecked(int current, int total, String name);
     }
 
     @Transactional
@@ -129,6 +132,7 @@ public class MavenMetadataExtractor {
 
                 persistModule(repo, effectiveModel, rawModel, true);
                 effectiveModels.add(effectiveModel);
+                validatePomMetadata(effectiveModel, path, errors);
             } catch (ModelBuildingException e) {
                 String errorMsg = "Failed to resolve POM " + path + ": " + summarizeModelError(e);
                 errors.add(errorMsg);
@@ -162,7 +166,98 @@ public class MavenMetadataExtractor {
             }
         }
 
+        validateSignatures(repo, files, allStagingPaths, progress, errors);
+
         return new ValidationResult(errors);
+    }
+
+    private static void validatePomMetadata(Model model, String path, List<String> errors) {
+        String gav = model.getGroupId() + ":" + model.getArtifactId() + ":" + model.getVersion();
+        if (isBlank(model.getName())) {
+            errors.add(gav + " is missing required POM element: <name>");
+        }
+        if (isBlank(model.getDescription())) {
+            errors.add(gav + " is missing required POM element: <description>");
+        }
+        if (isBlank(model.getUrl())) {
+            errors.add(gav + " is missing required POM element: <url>");
+        }
+        if (model.getLicenses() == null || model.getLicenses().isEmpty()) {
+            errors.add(gav + " is missing required POM element: <licenses>");
+        }
+        if (model.getDevelopers() == null || model.getDevelopers().isEmpty()) {
+            errors.add(gav + " is missing required POM element: <developers>");
+        }
+        if (model.getScm() == null
+                || (isBlank(model.getScm().getUrl()) && isBlank(model.getScm().getConnection()))) {
+            errors.add(gav + " is missing required POM element: <scm>");
+        }
+    }
+
+    private static boolean isBlank(String s) {
+        return s == null || s.isBlank();
+    }
+
+    private void validateSignatures(StagingRepository repo, List<StagingFile> files,
+            Set<String> allStagingPaths, ValidationProgress progress, List<String> errors) {
+        List<StagingFile> artifactFiles = new ArrayList<>();
+        Map<String, StagingFile> filesByPath = new HashMap<>();
+        for (StagingFile sf : files) {
+            if (sf.receivedAt != null) {
+                filesByPath.put(sf.path, sf);
+                if (!sf.path.endsWith(".asc") && !sf.path.endsWith(".md5")
+                        && !sf.path.endsWith(".sha1") && !sf.path.endsWith(".sha256")
+                        && !sf.path.endsWith(".sha512") && !sf.path.endsWith("/maven-metadata.xml")) {
+                    artifactFiles.add(sf);
+                }
+            }
+        }
+
+        if (artifactFiles.isEmpty()) {
+            return;
+        }
+
+        List<GpgKey> userKeys = GpgKey.findByUser(repo.user);
+        if (userKeys.isEmpty()) {
+            return;
+        }
+
+        for (StagingFile sf : artifactFiles) {
+            if (!allStagingPaths.contains(sf.path + ".asc")) {
+                errors.add("Missing GPG signature: " + sf.path + ".asc");
+            }
+        }
+
+        if (!errors.isEmpty()) {
+            return;
+        }
+        List<String> armoredKeys = userKeys.stream().map(k -> k.publicKeyArmored).toList();
+
+        int total = artifactFiles.size();
+        int current = 0;
+        for (StagingFile sf : artifactFiles) {
+            current++;
+            String fileName = sf.path.substring(sf.path.lastIndexOf('/') + 1);
+            if (progress != null) {
+                progress.onSignatureChecked(current, total, fileName);
+            }
+
+            byte[] content = readBlob(sf.content);
+            StagingFile ascFile = filesByPath.get(sf.path + ".asc");
+            byte[] ascContent = ascFile != null ? readBlob(ascFile.content) : null;
+
+            if (content == null || ascContent == null) {
+                errors.add("Cannot read content for signature verification: " + sf.path);
+                continue;
+            }
+
+            if (!PgpVerifier.verifyDetachedSignature(content, ascContent, armoredKeys)) {
+                long sigKeyId = PgpVerifier.extractSignatureKeyId(ascContent);
+                String keyIdHex = sigKeyId != 0 ? String.format("%016X", sigKeyId) : "unknown";
+                errors.add("GPG signature verification failed for " + sf.path
+                        + " (signed with key " + keyIdHex + " which is not registered)");
+            }
+        }
     }
 
     private record DepToCheck(String moduleGav, Dependency dep) {
@@ -274,6 +369,10 @@ public class MavenMetadataExtractor {
 
         meta.licensesJson = toJson(effectiveModel.getLicenses().stream()
                 .map(l -> new LicenseInfo(l.getName(), l.getUrl())).toList());
+        meta.developersJson = toJson(effectiveModel.getDevelopers().stream()
+                .map(d -> new DeveloperInfo(d.getName(), d.getEmail(),
+                        d.getOrganization(), d.getOrganizationUrl())).toList());
+        meta.url = effectiveModel.getUrl();
 
         meta.javaVersion = extractJavaVersion(effectiveModel);
         if (effectiveModel.getScm() != null) {
@@ -358,6 +457,9 @@ public class MavenMetadataExtractor {
     }
 
     public record LicenseInfo(String name, String url) {
+    }
+
+    public record DeveloperInfo(String name, String email, String organization, String organizationUrl) {
     }
 
     static class ByteArrayModelSource implements ModelSource {

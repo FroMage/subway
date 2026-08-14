@@ -8,8 +8,10 @@ import io.quarkus.subway.client.UnauthorizedException;
 import io.quarkus.subway.client.UploadEntry;
 import io.quarkus.subway.client.UploadResult;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
+import model.GpgKey;
 import model.User;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.junit.jupiter.api.AfterAll;
@@ -73,13 +75,11 @@ class UploadResourceTest {
     @Test
     void asyncStreamUpload() throws Exception {
         String releaseId = "rest-test-async-stream";
-        byte[] pomContent = ("<project><modelVersion>4.0.0</modelVersion>"
-                + "<groupId>io.quarkus.test</groupId><artifactId>async-stream</artifactId>"
-                + "<version>1.0</version></project>").getBytes(StandardCharsets.UTF_8);
+        byte[] pomContent = validPom("io.quarkus.test", "async-stream", "1.0");
         byte[] jarContent = "fake-jar-bytes".getBytes(StandardCharsets.UTF_8);
 
-        String pomPath = "io/quarkus/test/async-stream/1.0/stream-1.0.pom";
-        String jarPath = "io/quarkus/test/async-stream/1.0/stream-1.0.jar";
+        String pomPath = "io/quarkus/test/async-stream/1.0/async-stream-1.0.pom";
+        String jarPath = "io/quarkus/test/async-stream/1.0/async-stream-1.0.jar";
 
         List<ManifestEntry> manifest = List.of(
                 ManifestEntry.of(pomPath, pomContent),
@@ -100,9 +100,7 @@ class UploadResourceTest {
     @Test
     void commitStreamsProgressEvents() throws Exception {
         String releaseId = "rest-test-sse-progress";
-        byte[] pomContent = ("<project><modelVersion>4.0.0</modelVersion>"
-                + "<groupId>io.quarkus.test</groupId><artifactId>sse-progress</artifactId>"
-                + "<version>1.0</version></project>").getBytes(StandardCharsets.UTF_8);
+        byte[] pomContent = validPom("io.quarkus.test", "sse-progress", "1.0");
         String pomPath = "io/quarkus/test/sse-progress/1.0/sse-progress-1.0.pom";
 
         List<ManifestEntry> manifest = List.of(ManifestEntry.of(pomPath, pomContent));
@@ -141,11 +139,16 @@ class UploadResourceTest {
         byte[] pomContent = ("<project><modelVersion>4.0.0</modelVersion>"
                 + "<groupId>io.quarkus.test</groupId><artifactId>missing-dep</artifactId>"
                 + "<version>1.0</version>"
+                + "<name>Missing Dep</name><description>Test</description>"
+                + "<url>https://example.com</url>"
+                + "<licenses><license><name>Apache-2.0</name></license></licenses>"
+                + "<developers><developer><name>Test</name></developer></developers>"
+                + "<scm><url>https://example.com/repo</url></scm>"
                 + "<dependencies><dependency>"
                 + "<groupId>com.nonexistent</groupId><artifactId>does-not-exist</artifactId>"
                 + "<version>99.99.99</version>"
                 + "</dependency></dependencies></project>").getBytes(StandardCharsets.UTF_8);
-        String pomPath = "com/test/missing-dep/1.0/missing-dep-1.0.pom";
+        String pomPath = "io/quarkus/test/missing-dep/1.0/missing-dep-1.0.pom";
 
         List<ManifestEntry> manifest = List.of(ManifestEntry.of(pomPath, pomContent));
         subwayClient.negotiate(releaseId, manifest);
@@ -154,7 +157,7 @@ class UploadResourceTest {
         CommitResult commit = subwayClient.commit(releaseId);
         assertThat(commit.success()).isFalse();
         assertThat(commit.errors()).isNotEmpty();
-        assertThat(commit.errors().get(0)).contains("not available");
+        assertThat(commit.errors()).anyMatch(e -> e.contains("not available"));
     }
 
     @Test
@@ -276,6 +279,20 @@ class UploadResourceTest {
         }
     }
 
+    private static byte[] validPom(String groupId, String artifactId, String version) {
+        return ("<project><modelVersion>4.0.0</modelVersion>"
+                + "<groupId>" + groupId + "</groupId>"
+                + "<artifactId>" + artifactId + "</artifactId>"
+                + "<version>" + version + "</version>"
+                + "<name>" + artifactId + "</name>"
+                + "<description>Test artifact</description>"
+                + "<url>https://example.com/" + artifactId + "</url>"
+                + "<licenses><license><name>Apache-2.0</name></license></licenses>"
+                + "<developers><developer><name>Test Dev</name></developer></developers>"
+                + "<scm><url>https://example.com/repo</url></scm>"
+                + "</project>").getBytes(StandardCharsets.UTF_8);
+    }
+
     private void sendWithClientDisconnect(String releaseId, List<UploadEntry> entries,
             int completeFiles) throws Exception {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
@@ -298,6 +315,69 @@ class UploadResourceTest {
             client.send(request, HttpResponse.BodyHandlers.ofString());
         } catch (IOException e) {
             // Expected if server closes connection
+        }
+    }
+
+    // --- validation tests ---
+
+    @Test
+    void commitFailsWhenPomMetadataMissing() throws Exception {
+        String releaseId = "rest-test-missing-metadata";
+        byte[] pomContent = ("<project><modelVersion>4.0.0</modelVersion>"
+                + "<groupId>io.quarkus.test</groupId><artifactId>no-meta</artifactId>"
+                + "<version>1.0</version></project>").getBytes(StandardCharsets.UTF_8);
+        String pomPath = "io/quarkus/test/no-meta/1.0/no-meta-1.0.pom";
+
+        List<ManifestEntry> manifest = List.of(ManifestEntry.of(pomPath, pomContent));
+        subwayClient.negotiate(releaseId, manifest);
+        subwayClient.upload(releaseId, List.of(new UploadEntry(pomPath, pomContent)));
+
+        CommitResult commit = subwayClient.commit(releaseId);
+        assertThat(commit.success()).isFalse();
+        assertThat(commit.errors()).anyMatch(e -> e.contains("missing required POM element: <name>"));
+        assertThat(commit.errors()).anyMatch(e -> e.contains("missing required POM element: <description>"));
+        assertThat(commit.errors()).anyMatch(e -> e.contains("missing required POM element: <url>"));
+        assertThat(commit.errors()).anyMatch(e -> e.contains("missing required POM element: <licenses>"));
+        assertThat(commit.errors()).anyMatch(e -> e.contains("missing required POM element: <developers>"));
+        assertThat(commit.errors()).anyMatch(e -> e.contains("missing required POM element: <scm>"));
+    }
+
+    @Test
+    void commitFailsWhenSignaturesMissing() throws Exception {
+        QuarkusTransaction.requiringNew().run(() -> {
+            User user = User.find("authId = ?1", "upload-test-user").firstResult();
+            GpgKey key = new GpgKey();
+            key.user = user;
+            key.fingerprint = "AABBCCDD";
+            key.keyId = "AABBCCDD";
+            key.publicKeyArmored = "-----BEGIN PGP PUBLIC KEY BLOCK-----\ntest\n-----END PGP PUBLIC KEY BLOCK-----";
+            key.createdAt = LocalDateTime.now();
+            key.persist();
+        });
+
+        try {
+            String releaseId = "rest-test-missing-sig";
+            byte[] pomContent = validPom("io.quarkus.test", "no-sig", "1.0");
+            byte[] jarContent = "fake-jar".getBytes(StandardCharsets.UTF_8);
+
+            String pomPath = "io/quarkus/test/no-sig/1.0/no-sig-1.0.pom";
+            String jarPath = "io/quarkus/test/no-sig/1.0/no-sig-1.0.jar";
+
+            List<ManifestEntry> manifest = List.of(
+                    ManifestEntry.of(pomPath, pomContent),
+                    ManifestEntry.of(jarPath, jarContent));
+            subwayClient.negotiate(releaseId, manifest);
+            subwayClient.upload(releaseId, List.of(
+                    new UploadEntry(pomPath, pomContent),
+                    new UploadEntry(jarPath, jarContent)));
+
+            CommitResult commit = subwayClient.commit(releaseId);
+            assertThat(commit.success()).isFalse();
+            assertThat(commit.errors()).anyMatch(e -> e.contains("Missing GPG signature"));
+        } finally {
+            QuarkusTransaction.requiringNew().run(() -> {
+                GpgKey.delete("fingerprint = ?1", "AABBCCDD");
+            });
         }
     }
 
