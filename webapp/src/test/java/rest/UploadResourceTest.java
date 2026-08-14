@@ -98,6 +98,28 @@ class UploadResourceTest {
     }
 
     @Test
+    void commitStreamsProgressEvents() throws Exception {
+        String releaseId = "rest-test-sse-progress";
+        byte[] pomContent = ("<project><modelVersion>4.0.0</modelVersion>"
+                + "<groupId>io.quarkus.test</groupId><artifactId>sse-progress</artifactId>"
+                + "<version>1.0</version></project>").getBytes(StandardCharsets.UTF_8);
+        String pomPath = "io/quarkus/test/sse-progress/1.0/sse-progress-1.0.pom";
+
+        List<ManifestEntry> manifest = List.of(ManifestEntry.of(pomPath, pomContent));
+        subwayClient.negotiate(releaseId, manifest);
+        subwayClient.upload(releaseId, List.of(new UploadEntry(pomPath, pomContent)));
+
+        List<String> phases = new ArrayList<>();
+        CommitResult commit = subwayClient.commit(releaseId, (phase, current, total, name) -> {
+            phases.add(phase + ":" + current + "/" + total);
+        });
+
+        assertThat(commit.success()).isTrue();
+        assertThat(phases).isNotEmpty();
+        assertThat(phases).contains("parse:1/1");
+    }
+
+    @Test
     void commitFailsWhenPomIsUnparseable() throws Exception {
         String releaseId = "rest-test-bad-pom";
         byte[] badPom = "this is not xml".getBytes(StandardCharsets.UTF_8);

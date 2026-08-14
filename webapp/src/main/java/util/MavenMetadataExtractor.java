@@ -61,8 +61,17 @@ public class MavenMetadataExtractor {
         }
     }
 
+    public interface ValidationProgress {
+        void onPomParsed(int current, int total, String name);
+        void onDependencyChecked(int current, int total, String name);
+    }
+
     @Transactional
     public ValidationResult extractAndValidate(StagingRepository repo) {
+        return extractAndValidate(repo, null);
+    }
+
+    public ValidationResult extractAndValidate(StagingRepository repo, ValidationProgress progress) {
         List<String> errors = new ArrayList<>();
 
         List<StagingFile> files = StagingFile.findByRepository(repo);
@@ -91,10 +100,18 @@ public class MavenMetadataExtractor {
                 .build();
 
         List<Model> effectiveModels = new ArrayList<>();
+        int pomCount = pomCache.size();
+        int pomIndex = 0;
 
         for (Map.Entry<String, byte[]> entry : pomCache.entrySet()) {
             String path = entry.getKey();
             byte[] pomBytes = entry.getValue();
+            pomIndex++;
+            String pomName = path.substring(path.lastIndexOf('/') + 1);
+
+            if (progress != null) {
+                progress.onPomParsed(pomIndex, pomCount, pomName);
+            }
 
             try {
                 StagingModelResolver resolver = new StagingModelResolver(pomCache, httpClient);
@@ -120,6 +137,7 @@ public class MavenMetadataExtractor {
             }
         }
 
+        List<DepToCheck> depsToCheck = new ArrayList<>();
         for (Model model : effectiveModels) {
             String moduleGav = model.getGroupId() + ":" + model.getArtifactId() + ":" + model.getVersion();
             for (Dependency dep : model.getDependencies()) {
@@ -127,14 +145,27 @@ public class MavenMetadataExtractor {
                         || "provided".equals(dep.getScope())) {
                     continue;
                 }
-                String depGav = dep.getGroupId() + ":" + dep.getArtifactId() + ":" + dep.getVersion();
-                if (!isDependencyAvailable(dep, allStagingPaths, pomCache, httpClient)) {
-                    errors.add(moduleGav + " depends on " + depGav + " which is not available");
-                }
+                depsToCheck.add(new DepToCheck(moduleGav, dep));
+            }
+        }
+
+        int depTotal = depsToCheck.size();
+        int depIndex = 0;
+        for (DepToCheck dtc : depsToCheck) {
+            depIndex++;
+            String depGav = dtc.dep.getGroupId() + ":" + dtc.dep.getArtifactId() + ":" + dtc.dep.getVersion();
+            if (progress != null) {
+                progress.onDependencyChecked(depIndex, depTotal, depGav);
+            }
+            if (!isDependencyAvailable(dtc.dep, allStagingPaths, pomCache, httpClient)) {
+                errors.add(dtc.moduleGav + " depends on " + depGav + " which is not available");
             }
         }
 
         return new ValidationResult(errors);
+    }
+
+    private record DepToCheck(String moduleGav, Dependency dep) {
     }
 
     private boolean isDependencyAvailable(Dependency dep, Set<String> allStagingPaths,

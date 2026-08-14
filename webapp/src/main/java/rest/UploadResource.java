@@ -19,6 +19,9 @@ import jakarta.ws.rs.core.MediaType;
 
 import jakarta.inject.Inject;
 
+import io.quarkus.narayana.jta.QuarkusTransaction;
+import io.smallrye.mutiny.Multi;
+import io.smallrye.mutiny.infrastructure.Infrastructure;
 import io.vertx.ext.web.RoutingContext;
 
 import model.StagingFile;
@@ -27,7 +30,10 @@ import model.StagingRepository.StagingStatus;
 import model.User;
 import util.MavenMetadataExtractor;
 
+import io.smallrye.common.annotation.Blocking;
+
 import org.jboss.logging.Logger;
+import org.jboss.resteasy.reactive.RestStreamElementType;
 
 @Path("/api")
 public class UploadResource {
@@ -109,54 +115,117 @@ public class UploadResource {
 
     @POST
     @Path("/v2/commit")
+    @Blocking
     @Consumes(MediaType.APPLICATION_JSON)
-    @Produces(MediaType.APPLICATION_JSON)
-    @Transactional
-    public CommitResponse v2Commit(CommitRequest request) {
-        String releaseId = request.releaseId();
-        StagingRepository repo = StagingRepository.findByReleaseId(releaseId);
+    @Produces(MediaType.SERVER_SENT_EVENTS)
+    @RestStreamElementType(MediaType.TEXT_PLAIN)
+    public Multi<String> v2Commit(CommitRequest request) {
+        return Multi.createFrom().<String>emitter(emitter -> {
+            try {
+                String releaseId = request.releaseId();
 
-        if (repo == null) {
-            return new CommitResponse(false, "No staging repository for release " + releaseId, List.of(), List.of());
-        }
+                QuarkusTransaction.requiringNew().run(() -> {
+                    StagingRepository repo = StagingRepository.findByReleaseId(releaseId);
+                    if (repo == null) {
+                        emitter.emit(completeEvent(false,
+                                "No staging repository for release " + releaseId,
+                                List.of(), List.of()));
+                        return;
+                    }
 
-        List<StagingFile> files = StagingFile.findByRepository(repo);
-        List<String> missing = new ArrayList<>();
-        long totalBytes = 0;
-        for (StagingFile sf : files) {
-            if (sf.receivedAt == null) {
-                missing.add(sf.path);
-            } else {
-                totalBytes += sf.size;
+                    List<StagingFile> files = StagingFile.findByRepository(repo);
+                    List<String> missing = new ArrayList<>();
+                    long totalBytes = 0;
+                    for (StagingFile sf : files) {
+                        if (sf.receivedAt == null) {
+                            missing.add(sf.path);
+                        } else {
+                            totalBytes += sf.size;
+                        }
+                    }
+
+                    if (!missing.isEmpty()) {
+                        emitter.emit(completeEvent(false,
+                                "Missing " + missing.size() + " artifacts",
+                                missing, List.of()));
+                        return;
+                    }
+
+                    MavenMetadataExtractor.ValidationProgress progress =
+                            new MavenMetadataExtractor.ValidationProgress() {
+                                @Override
+                                public void onPomParsed(int current, int total, String name) {
+                                    emitter.emit(progressEvent("parse", current, total, name));
+                                }
+
+                                @Override
+                                public void onDependencyChecked(int current, int total, String name) {
+                                    emitter.emit(progressEvent("dependency", current, total, name));
+                                }
+                            };
+
+                    MavenMetadataExtractor.ValidationResult validation =
+                            metadataExtractor.extractAndValidate(repo, progress);
+
+                    repo.deployedAt = LocalDateTime.now();
+                    double seconds = Duration.between(
+                            repo.createdAt.atZone(ZoneId.systemDefault()).toInstant(),
+                            repo.deployedAt.atZone(ZoneId.systemDefault()).toInstant()).toMillis() / 1000.0;
+
+                    if (validation.success()) {
+                        repo.status = StagingStatus.DEPLOYED;
+                        String msg = String.format("v2 upload: %d files, %s in %.1fs",
+                                files.size(), humanReadableSize(totalBytes), seconds);
+                        log.info(msg);
+                        emitter.emit(completeEvent(true, msg, List.of(), List.of()));
+                    } else {
+                        repo.status = StagingStatus.FAILED;
+                        repo.errorsJson = MavenMetadataExtractor.toErrorsJson(validation.errors());
+                        String msg = String.format("Validation failed with %d error(s)",
+                                validation.errors().size());
+                        log.warnf("v2 commit failed for %s: %s", releaseId, msg);
+                        emitter.emit(completeEvent(false, msg, List.of(), validation.errors()));
+                    }
+                });
+            } catch (Exception e) {
+                emitter.emit(completeEvent(false, "Internal error: " + e.getMessage(),
+                        List.of(), List.of()));
             }
+            emitter.complete();
+        }).runSubscriptionOn(Infrastructure.getDefaultWorkerPool());
+    }
+
+    private static String progressEvent(String type, int current, int total, String name) {
+        return "{\"type\":\"" + type + "\",\"current\":" + current
+                + ",\"total\":" + total + ",\"name\":\"" + escapeJson(name) + "\"}";
+    }
+
+    private static String completeEvent(boolean success, String message,
+            List<String> missing, List<String> errors) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("{\"type\":\"complete\",\"success\":").append(success);
+        sb.append(",\"message\":\"").append(escapeJson(message)).append("\"");
+        sb.append(",\"missing\":").append(toJsonArray(missing));
+        sb.append(",\"errors\":").append(toJsonArray(errors));
+        sb.append("}");
+        return sb.toString();
+    }
+
+    private static String toJsonArray(List<String> items) {
+        if (items.isEmpty()) {
+            return "[]";
         }
-
-        if (!missing.isEmpty()) {
-            return new CommitResponse(false, "Missing " + missing.size() + " artifacts",
-                    missing, List.of());
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < items.size(); i++) {
+            if (i > 0) sb.append(",");
+            sb.append("\"").append(escapeJson(items.get(i))).append("\"");
         }
+        sb.append("]");
+        return sb.toString();
+    }
 
-        MavenMetadataExtractor.ValidationResult validation = metadataExtractor.extractAndValidate(repo);
-
-        repo.deployedAt = LocalDateTime.now();
-        double seconds = Duration.between(
-                repo.createdAt.atZone(ZoneId.systemDefault()).toInstant(),
-                repo.deployedAt.atZone(ZoneId.systemDefault()).toInstant()).toMillis() / 1000.0;
-
-        if (validation.success()) {
-            repo.status = StagingStatus.DEPLOYED;
-            String msg = String.format("v2 upload: %d files, %s in %.1fs",
-                    files.size(), humanReadableSize(totalBytes), seconds);
-            log.info(msg);
-            return new CommitResponse(true, msg, List.of(), List.of());
-        } else {
-            repo.status = StagingStatus.FAILED;
-            repo.errorsJson = MavenMetadataExtractor.toErrorsJson(validation.errors());
-            String msg = String.format("Validation failed with %d error(s)",
-                    validation.errors().size());
-            log.warnf("v2 commit failed for %s: %s", releaseId, msg);
-            return new CommitResponse(false, msg, List.of(), validation.errors());
-        }
+    private static String escapeJson(String s) {
+        return s.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
     // --- shared ---

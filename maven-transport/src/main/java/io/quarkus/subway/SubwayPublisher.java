@@ -47,30 +47,31 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
     protected void doPublish(ArtifactStore store) throws IOException {
         String releaseId = store.name();
         List<ManifestEntry> manifest = buildManifest(store);
-        log.info("Subway: publishing {} artifacts for release '{}'", manifest.size(), releaseId);
+        TerminalProgress progress = new TerminalProgress();
 
         try (SubwayClient client = new SubwayClient(config.serverTarget(), config.token())) {
             NegotiateResult result = client.negotiate(releaseId, manifest);
             Set<String> needed = result.neededPaths(manifest);
-            log.info("Subway: server needs {} of {} artifacts", needed.size(), manifest.size());
+            progress.negotiating(releaseId, manifest.size(), needed.size());
 
             while (!needed.isEmpty()) {
-                client.upload(releaseId, buildUploadEntries(store, needed));
+                List<UploadEntry> entries = buildUploadEntries(store, needed);
+                client.upload(releaseId, entries, progress::onFileUploaded);
 
                 NegotiateResult retry = client.negotiate(releaseId, manifest);
                 Set<String> stillNeeded = retry.neededPaths(manifest);
                 if (stillNeeded.size() >= needed.size()) {
+                    progress.uploadComplete(manifest.size());
                     throw new PublishFailedException(
                             "Upload made no progress: server still needs " + stillNeeded.size() + " artifacts");
                 }
                 needed = stillNeeded;
-                if (!needed.isEmpty()) {
-                    log.info("Subway: {} artifacts still needed, retrying", needed.size());
-                }
             }
+            progress.uploadComplete(manifest.size());
 
-            CommitResult commitResult = client.commit(releaseId);
+            CommitResult commitResult = client.commit(releaseId, progress::onValidationProgress);
             if (!commitResult.success()) {
+                progress.validationFailed();
                 if (!commitResult.errors().isEmpty()) {
                     log.error("Subway: validation failed for release '{}':", releaseId);
                     for (String error : commitResult.errors()) {
@@ -79,9 +80,11 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
                 }
                 throw new PublishFailedException(commitResult.message());
             }
+            progress.validationDone();
         }
 
-        log.info("Subway: release '{}' published successfully", releaseId);
+        long totalBytes = manifest.stream().mapToLong(ManifestEntry::size).sum();
+        progress.published(releaseId, manifest.size(), totalBytes);
     }
 
     private List<ManifestEntry> buildManifest(ArtifactStore store) throws IOException {

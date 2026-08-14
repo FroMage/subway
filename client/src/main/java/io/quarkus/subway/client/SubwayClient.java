@@ -8,10 +8,12 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
 import io.vertx.core.Vertx;
@@ -44,15 +46,27 @@ public class SubwayClient implements Closeable {
     }
 
     public UploadResult upload(String releaseId, Iterable<UploadEntry> entries) throws IOException {
-        return upload(releaseId, entries, Collections.emptyMap());
+        return upload(releaseId, entries, Collections.emptyMap(), null);
     }
 
     public UploadResult upload(String releaseId, Iterable<UploadEntry> entries,
             Map<String, String> extraQueryParams) throws IOException {
+        return upload(releaseId, entries, extraQueryParams, null);
+    }
+
+    public UploadResult upload(String releaseId, Iterable<UploadEntry> entries,
+            UploadProgressListener listener) throws IOException {
+        return upload(releaseId, entries, Collections.emptyMap(), listener);
+    }
+
+    public UploadResult upload(String releaseId, Iterable<UploadEntry> entries,
+            Map<String, String> extraQueryParams, UploadProgressListener listener) throws IOException {
         StringBuilder path = new StringBuilder("/api/v2/upload-async?releaseId=").append(releaseId);
         for (Map.Entry<String, String> param : extraQueryParams.entrySet()) {
             path.append('&').append(param.getKey()).append('=').append(param.getValue());
         }
+
+        int total = entries instanceof Collection<?> c ? c.size() : -1;
 
         try {
             HttpClientRequest request = httpClient
@@ -82,8 +96,13 @@ public class SubwayClient implements Closeable {
                     })
                     .toCompletionStage().toCompletableFuture();
 
+            int current = 0;
             for (UploadEntry entry : entries) {
                 request.write(buildFrame(entry.path(), entry.content()));
+                current++;
+                if (listener != null) {
+                    listener.onFileUploaded(entry.path(), entry.content().length, current, total);
+                }
             }
             request.end();
 
@@ -98,9 +117,98 @@ public class SubwayClient implements Closeable {
     }
 
     public CommitResult commit(String releaseId) throws IOException {
+        return commit(releaseId, null);
+    }
+
+    public CommitResult commit(String releaseId, CommitProgressListener listener) throws IOException {
         String json = "{\"releaseId\":\"" + releaseId + "\"}";
-        String body = postJson("/api/v2/commit", json);
-        return parseCommitResponse(body);
+        CompletableFuture<CommitResult> resultFuture = new CompletableFuture<>();
+
+        try {
+            HttpClientRequest request = httpClient
+                    .request(HttpMethod.POST, port, host, "/api/v2/commit")
+                    .toCompletionStage().toCompletableFuture().join();
+
+            request.putHeader("Content-Type", "application/json");
+            request.putHeader("Accept", "text/event-stream");
+            if (token != null) {
+                request.putHeader("Authorization", "Bearer " + token);
+            }
+
+            request.response().onSuccess(resp -> {
+                int status = resp.statusCode();
+                if (status == 401) {
+                    resultFuture.completeExceptionally(new UnauthorizedException(status, ""));
+                    return;
+                }
+                StringBuilder buf = new StringBuilder();
+                resp.handler(chunk -> {
+                    buf.append(chunk.toString());
+                    processSseBuffer(buf, listener, resultFuture);
+                });
+                resp.endHandler(v -> {
+                    if (!resultFuture.isDone()) {
+                        String remaining = buf.toString().trim();
+                        if (!remaining.isEmpty()) {
+                            for (String line : remaining.split("\n")) {
+                                if (line.startsWith("data:")) {
+                                    handleSseData(line.substring(5).trim(), listener, resultFuture);
+                                }
+                            }
+                        }
+                        if (!resultFuture.isDone()) {
+                            resultFuture.completeExceptionally(
+                                    new IOException("SSE stream ended without complete event"));
+                        }
+                    }
+                });
+            }).onFailure(resultFuture::completeExceptionally);
+
+            request.end(Buffer.buffer(json));
+            return resultFuture.join();
+        } catch (CompletionException e) {
+            if (e.getCause() instanceof UnauthorizedException ua) {
+                throw ua;
+            }
+            if (e.getCause() instanceof IOException io) {
+                throw io;
+            }
+            throw new IOException("Commit failed", e.getCause());
+        }
+    }
+
+    private static void processSseBuffer(StringBuilder buf, CommitProgressListener listener,
+            CompletableFuture<CommitResult> resultFuture) {
+        String text = buf.toString();
+        int idx;
+        while ((idx = text.indexOf("\n\n")) >= 0) {
+            String event = text.substring(0, idx);
+            text = text.substring(idx + 2);
+            buf.setLength(0);
+            buf.append(text);
+            for (String line : event.split("\n")) {
+                if (line.startsWith("data:")) {
+                    handleSseData(line.substring(5).trim(), listener, resultFuture);
+                }
+            }
+        }
+    }
+
+    private static void handleSseData(String data, CommitProgressListener listener,
+            CompletableFuture<CommitResult> resultFuture) {
+        String type = parseJsonString(data, "type");
+        if ("complete".equals(type)) {
+            boolean success = data.contains("\"success\":true");
+            String message = parseJsonString(data, "message");
+            List<String> missing = parseJsonStringArray(data, "missing");
+            List<String> errors = parseJsonStringArray(data, "errors");
+            resultFuture.complete(new CommitResult(success, message, missing, errors));
+        } else if (listener != null) {
+            int current = parseJsonInt(data, "current");
+            int total = parseJsonInt(data, "total");
+            String name = parseJsonString(data, "name");
+            listener.onProgress(type, current, total, name);
+        }
     }
 
     @Override
