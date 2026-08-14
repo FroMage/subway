@@ -110,6 +110,7 @@
         {/if}
     </div>
     <div class="tab-pane fade" id="tab-files" role="tabpanel">
+        <p><a href="/uploads/{upload.id}/{module.groupId.replace('.', '/')}/{module.artifactId}/{module.version}">Browse folder</a></p>
         {#if files.isEmpty}
         <p class="text-muted">No published files.</p>
         {#else}

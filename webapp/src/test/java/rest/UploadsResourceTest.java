@@ -295,7 +295,9 @@ class UploadsResourceTest {
                 .body(containsString("Published Files"))
                 .body(containsString("browse-1.0.pom"))
                 .body(containsString("browse-1.0.jar"))
-                .body(containsString("Download"));
+                .body(containsString("Download"))
+                .body(containsString("/uploads/" + uploadId + "/io/quarkus/test/browse/1.0"))
+                .body(containsString("Browse folder"));
     }
 
     @Test
