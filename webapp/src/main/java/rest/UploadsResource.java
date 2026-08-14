@@ -6,8 +6,10 @@ import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import io.quarkiverse.renarde.security.ControllerWithUser;
@@ -22,11 +24,13 @@ import jakarta.ws.rs.core.Response;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import model.GpgKey;
 import model.ModuleMetadata;
 import model.StagingFile;
 import model.StagingRepository;
 import model.User;
 import util.MavenMetadataExtractor;
+import util.PgpVerifier;
 
 import org.jboss.resteasy.reactive.RestPath;
 
@@ -42,7 +46,7 @@ public class UploadsResource extends ControllerWithUser<User> {
     }
 
     public record DirectoryEntry(String name, String fullPath, boolean directory, boolean viewable,
-            Long size, String sha256, LocalDateTime receivedAt) {
+            Long size, String sha256, LocalDateTime receivedAt, String signedBy, String signerKeyUrl) {
     }
 
     public record BreadcrumbEntry(String name, String path) {
@@ -175,15 +179,54 @@ public class UploadsResource extends ControllerWithUser<User> {
                 new TypeReference<>() {});
 
         String modulePrefix = module.groupId.replace('.', '/') + "/" + module.artifactId + "/";
-        List<DirectoryEntry> files = receivedFiles.stream()
+        List<StagingFile> moduleFiles = receivedFiles.stream()
                 .filter(f -> f.path.startsWith(modulePrefix))
                 .sorted(Comparator.comparing(f -> f.path))
-                .map(f -> {
-                    String fileName = f.path.substring(f.path.lastIndexOf('/') + 1);
-                    return new DirectoryEntry(fileName, f.path, false, isTextFile(f.path),
-                            f.size, f.sha256, f.receivedAt);
-                })
                 .toList();
+
+        Map<Long, GpgKey> keysByKeyId = new HashMap<>();
+        for (GpgKey key : GpgKey.findByUser(repo.user)) {
+            keysByKeyId.put(Long.parseUnsignedLong(key.keyId, 16), key);
+        }
+
+        Map<String, StagingFile> filesByPath = new HashMap<>();
+        for (StagingFile f : moduleFiles) {
+            filesByPath.put(f.path, f);
+        }
+
+        List<DirectoryEntry> files = new ArrayList<>();
+        for (StagingFile f : moduleFiles) {
+            String fileName = f.path.substring(f.path.lastIndexOf('/') + 1);
+            String signedBy = null;
+            String signerKeyUrl = null;
+
+            if (!f.path.endsWith(".asc")) {
+                StagingFile ascFile = filesByPath.get(f.path + ".asc");
+                if (ascFile != null) {
+                    byte[] ascContent = readBlob(ascFile.content);
+                    if (ascContent != null) {
+                        long sigKeyId = PgpVerifier.extractSignatureKeyId(ascContent);
+                        if (sigKeyId != 0) {
+                            GpgKey matchedKey = keysByKeyId.get(sigKeyId);
+                            if (matchedKey != null) {
+                                try {
+                                    PgpVerifier.ParsedKey parsed = PgpVerifier.parsePublicKey(matchedKey.publicKeyArmored);
+                                    if (!parsed.userIds().isEmpty()) {
+                                        signedBy = parsed.userIds().get(0);
+                                    }
+                                    signerKeyUrl = "https://keys.openpgp.org/search?q=" + parsed.fingerprint();
+                                } catch (Exception ignored) {
+                                    signedBy = "Key " + matchedKey.keyId;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            files.add(new DirectoryEntry(fileName, f.path, false, isTextFile(f.path),
+                    f.size, f.sha256, f.receivedAt, signedBy, signerKeyUrl));
+        }
 
         Long parentModuleId = null;
         if (module.parentGroupId != null) {
@@ -238,11 +281,11 @@ public class UploadsResource extends ControllerWithUser<User> {
                 String dirName = relativePath.substring(0, slashIndex);
                 if (seenDirs.add(dirName)) {
                     String fullDirPath = prefix + dirName;
-                    entries.add(new DirectoryEntry(dirName, fullDirPath, true, false, null, null, null));
+                    entries.add(new DirectoryEntry(dirName, fullDirPath, true, false, null, null, null, null, null));
                 }
             } else {
                 entries.add(new DirectoryEntry(relativePath, file.path, false, isTextFile(file.path),
-                        file.size, file.sha256, file.receivedAt));
+                        file.size, file.sha256, file.receivedAt, null, null));
             }
         }
 

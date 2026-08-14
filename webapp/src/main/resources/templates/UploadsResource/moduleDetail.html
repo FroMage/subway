@@ -119,6 +119,7 @@
                 <tr>
                     <th>Name</th>
                     <th>Size</th>
+                    <th>Signed by</th>
                     <th></th>
                 </tr>
             </thead>
@@ -127,6 +128,7 @@
                 <tr>
                     <td><a href="/uploads/{upload.id}/{file.viewable ? 'view' : 'raw'}/{file.fullPath}">{file.name}</a></td>
                     <td>{file.size.humanSize()}</td>
+                    <td>{#if file.signedBy}{#if file.signerKeyUrl}<a href="{file.signerKeyUrl}" target="_blank">{file.signedBy}</a>{#else}{file.signedBy}{/if}{/if}</td>
                     <td><a href="/uploads/{upload.id}/raw/{file.fullPath}" class="btn btn-sm btn-outline-secondary">Download</a></td>
                 </tr>
                 {/for}
