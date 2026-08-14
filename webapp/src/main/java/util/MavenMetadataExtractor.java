@@ -166,9 +166,29 @@ public class MavenMetadataExtractor {
             }
         }
 
+        validateRequiredArtifacts(effectiveModels, allStagingPaths, errors);
         validateSignatures(repo, files, allStagingPaths, progress, errors);
 
         return new ValidationResult(errors);
+    }
+
+    private static void validateRequiredArtifacts(List<Model> models, Set<String> allPaths,
+            List<String> errors) {
+        for (Model model : models) {
+            String packaging = model.getPackaging();
+            if ("pom".equals(packaging)) {
+                continue;
+            }
+            String base = model.getGroupId().replace('.', '/') + "/" + model.getArtifactId()
+                    + "/" + model.getVersion() + "/" + model.getArtifactId() + "-" + model.getVersion();
+            String gav = model.getGroupId() + ":" + model.getArtifactId() + ":" + model.getVersion();
+            if (!allPaths.contains(base + "-sources.jar")) {
+                errors.add(gav + " is missing required artifact: sources jar");
+            }
+            if (!allPaths.contains(base + "-javadoc.jar")) {
+                errors.add(gav + " is missing required artifact: javadoc jar");
+            }
+        }
     }
 
     private static void validatePomMetadata(Model model, String path, List<String> errors) {
@@ -217,11 +237,6 @@ public class MavenMetadataExtractor {
             return;
         }
 
-        List<GpgKey> userKeys = GpgKey.findByUser(repo.user);
-        if (userKeys.isEmpty()) {
-            return;
-        }
-
         for (StagingFile sf : artifactFiles) {
             if (!allStagingPaths.contains(sf.path + ".asc")) {
                 errors.add("Missing GPG signature: " + sf.path + ".asc");
@@ -229,6 +244,12 @@ public class MavenMetadataExtractor {
         }
 
         if (!errors.isEmpty()) {
+            return;
+        }
+
+        List<GpgKey> userKeys = GpgKey.findByUser(repo.user);
+        if (userKeys.isEmpty()) {
+            errors.add("No GPG keys registered — upload your public key in Account > Security");
             return;
         }
         List<String> armoredKeys = userKeys.stream().map(k -> k.publicKeyArmored).toList();

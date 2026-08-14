@@ -8,11 +8,27 @@ import io.quarkus.subway.client.UnauthorizedException;
 import io.quarkus.subway.client.UploadEntry;
 import io.quarkus.subway.client.UploadResult;
 import io.quarkus.test.junit.QuarkusTest;
-import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 import model.GpgKey;
 import model.User;
+
+import org.bouncycastle.bcpg.ArmoredOutputStream;
+import org.bouncycastle.bcpg.HashAlgorithmTags;
+import org.bouncycastle.openpgp.PGPKeyPair;
+import org.bouncycastle.openpgp.PGPPrivateKey;
+import org.bouncycastle.openpgp.PGPPublicKey;
+import org.bouncycastle.openpgp.PGPPublicKeyRing;
+import org.bouncycastle.openpgp.PGPSecretKey;
+import org.bouncycastle.openpgp.PGPSecretKeyRing;
+import org.bouncycastle.openpgp.PGPSignature;
+import org.bouncycastle.openpgp.PGPSignatureGenerator;
+import org.bouncycastle.openpgp.operator.jcajce.JcaKeyFingerprintCalculator;
+import org.bouncycastle.openpgp.operator.jcajce.JcaPGPContentSignerBuilder;
+import org.bouncycastle.openpgp.operator.jcajce.JcaPGPDigestCalculatorProviderBuilder;
+import org.bouncycastle.openpgp.operator.jcajce.JcaPGPKeyPair;
+import org.bouncycastle.openpgp.operator.jcajce.JcePBESecretKeyDecryptorBuilder;
+import org.bouncycastle.openpgp.operator.jcajce.JcePBESecretKeyEncryptorBuilder;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -28,8 +44,11 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyPairGenerator;
+import java.security.Security;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -49,10 +68,14 @@ class UploadResourceTest {
 
     private SubwayClient subwayClient;
     private String testToken;
+    private PGPPrivateKey testPrivateKey;
+    private PGPPublicKey testPublicKey;
 
     @BeforeAll
     @Transactional
-    void setupTestUser() {
+    void setupTestUser() throws Exception {
+        Security.addProvider(new org.bouncycastle.jce.provider.BouncyCastleProvider());
+
         User user = new User();
         user.tenantId = "test";
         user.authId = "upload-test-user";
@@ -63,6 +86,35 @@ class UploadResourceTest {
         user.persist();
         testToken = authService.createToken(user, "upload-test-token");
         subwayClient = new SubwayClient("localhost:" + testPort, testToken);
+
+        KeyPairGenerator kpg = KeyPairGenerator.getInstance("RSA");
+        kpg.initialize(2048);
+        PGPKeyPair pgpKeyPair = new JcaPGPKeyPair(PGPPublicKey.RSA_GENERAL, kpg.generateKeyPair(), new Date());
+        testPublicKey = pgpKeyPair.getPublicKey();
+
+        PGPSecretKey secretKey = new PGPSecretKey(
+                PGPSignature.DEFAULT_CERTIFICATION, pgpKeyPair, "test@example.com",
+                new JcaPGPDigestCalculatorProviderBuilder().build().get(HashAlgorithmTags.SHA256),
+                null, null,
+                new JcaPGPContentSignerBuilder(pgpKeyPair.getPublicKey().getAlgorithm(), HashAlgorithmTags.SHA256),
+                new JcePBESecretKeyEncryptorBuilder(0).build(new char[0]));
+        testPrivateKey = secretKey.extractPrivateKey(
+                new JcePBESecretKeyDecryptorBuilder().build(new char[0]));
+
+        ByteArrayOutputStream armoredOut = new ByteArrayOutputStream();
+        try (ArmoredOutputStream aos = new ArmoredOutputStream(armoredOut)) {
+            new PGPPublicKeyRing(List.of(testPublicKey)).encode(aos);
+        }
+        String armoredKey = armoredOut.toString(StandardCharsets.UTF_8);
+
+        GpgKey gpgKey = new GpgKey();
+        gpgKey.user = user;
+        gpgKey.fingerprint = org.bouncycastle.util.encoders.Hex.toHexString(
+                testPublicKey.getFingerprint()).toUpperCase();
+        gpgKey.keyId = String.format("%016X", testPublicKey.getKeyID());
+        gpgKey.publicKeyArmored = armoredKey;
+        gpgKey.createdAt = LocalDateTime.now();
+        gpgKey.persist();
     }
 
     @AfterAll
@@ -77,19 +129,20 @@ class UploadResourceTest {
         String releaseId = "rest-test-async-stream";
         byte[] pomContent = validPom("io.quarkus.test", "async-stream", "1.0");
         byte[] jarContent = "fake-jar-bytes".getBytes(StandardCharsets.UTF_8);
+        byte[] sourcesContent = "fake-sources".getBytes(StandardCharsets.UTF_8);
+        byte[] javadocContent = "fake-javadoc".getBytes(StandardCharsets.UTF_8);
 
-        String pomPath = "io/quarkus/test/async-stream/1.0/async-stream-1.0.pom";
-        String jarPath = "io/quarkus/test/async-stream/1.0/async-stream-1.0.jar";
+        String base = "io/quarkus/test/async-stream/1.0/async-stream-1.0";
+        List<ManifestEntry> manifest = new ArrayList<>();
+        List<UploadEntry> uploads = new ArrayList<>();
+        addSigned(base + ".pom", pomContent, manifest, uploads);
+        addSigned(base + ".jar", jarContent, manifest, uploads);
+        addSigned(base + "-sources.jar", sourcesContent, manifest, uploads);
+        addSigned(base + "-javadoc.jar", javadocContent, manifest, uploads);
 
-        List<ManifestEntry> manifest = List.of(
-                ManifestEntry.of(pomPath, pomContent),
-                ManifestEntry.of(jarPath, jarContent));
         subwayClient.negotiate(releaseId, manifest);
-
-        UploadResult result = subwayClient.upload(releaseId, List.of(
-                new UploadEntry(pomPath, pomContent),
-                new UploadEntry(jarPath, jarContent)));
-        assertThat(result.received()).isEqualTo(2);
+        UploadResult result = subwayClient.upload(releaseId, uploads);
+        assertThat(result.received()).isEqualTo(8);
         assertThat(result.failed()).isEqualTo(0);
 
         CommitResult commit = subwayClient.commit(releaseId);
@@ -100,12 +153,15 @@ class UploadResourceTest {
     @Test
     void commitStreamsProgressEvents() throws Exception {
         String releaseId = "rest-test-sse-progress";
-        byte[] pomContent = validPom("io.quarkus.test", "sse-progress", "1.0");
+        byte[] pomContent = validPom("io.quarkus.test", "sse-progress", "1.0", "pom");
         String pomPath = "io/quarkus/test/sse-progress/1.0/sse-progress-1.0.pom";
 
-        List<ManifestEntry> manifest = List.of(ManifestEntry.of(pomPath, pomContent));
+        List<ManifestEntry> manifest = new ArrayList<>();
+        List<UploadEntry> uploads = new ArrayList<>();
+        addSigned(pomPath, pomContent, manifest, uploads);
+
         subwayClient.negotiate(releaseId, manifest);
-        subwayClient.upload(releaseId, List.of(new UploadEntry(pomPath, pomContent)));
+        subwayClient.upload(releaseId, uploads);
 
         List<String> phases = new ArrayList<>();
         CommitResult commit = subwayClient.commit(releaseId, (phase, current, total, name) -> {
@@ -138,7 +194,7 @@ class UploadResourceTest {
         String releaseId = "rest-test-missing-dep";
         byte[] pomContent = ("<project><modelVersion>4.0.0</modelVersion>"
                 + "<groupId>io.quarkus.test</groupId><artifactId>missing-dep</artifactId>"
-                + "<version>1.0</version>"
+                + "<version>1.0</version><packaging>pom</packaging>"
                 + "<name>Missing Dep</name><description>Test</description>"
                 + "<url>https://example.com</url>"
                 + "<licenses><license><name>Apache-2.0</name></license></licenses>"
@@ -150,9 +206,12 @@ class UploadResourceTest {
                 + "</dependency></dependencies></project>").getBytes(StandardCharsets.UTF_8);
         String pomPath = "io/quarkus/test/missing-dep/1.0/missing-dep-1.0.pom";
 
-        List<ManifestEntry> manifest = List.of(ManifestEntry.of(pomPath, pomContent));
+        List<ManifestEntry> manifest = new ArrayList<>();
+        List<UploadEntry> uploads = new ArrayList<>();
+        addSigned(pomPath, pomContent, manifest, uploads);
+
         subwayClient.negotiate(releaseId, manifest);
-        subwayClient.upload(releaseId, List.of(new UploadEntry(pomPath, pomContent)));
+        subwayClient.upload(releaseId, uploads);
 
         CommitResult commit = subwayClient.commit(releaseId);
         assertThat(commit.success()).isFalse();
@@ -280,10 +339,15 @@ class UploadResourceTest {
     }
 
     private static byte[] validPom(String groupId, String artifactId, String version) {
+        return validPom(groupId, artifactId, version, "jar");
+    }
+
+    private static byte[] validPom(String groupId, String artifactId, String version, String packaging) {
         return ("<project><modelVersion>4.0.0</modelVersion>"
                 + "<groupId>" + groupId + "</groupId>"
                 + "<artifactId>" + artifactId + "</artifactId>"
                 + "<version>" + version + "</version>"
+                + "<packaging>" + packaging + "</packaging>"
                 + "<name>" + artifactId + "</name>"
                 + "<description>Test artifact</description>"
                 + "<url>https://example.com/" + artifactId + "</url>"
@@ -291,6 +355,28 @@ class UploadResourceTest {
                 + "<developers><developer><name>Test Dev</name></developer></developers>"
                 + "<scm><url>https://example.com/repo</url></scm>"
                 + "</project>").getBytes(StandardCharsets.UTF_8);
+    }
+
+    private byte[] sign(byte[] content) throws Exception {
+        PGPSignatureGenerator sigGen = new PGPSignatureGenerator(
+                new JcaPGPContentSignerBuilder(testPublicKey.getAlgorithm(), HashAlgorithmTags.SHA256));
+        sigGen.init(PGPSignature.BINARY_DOCUMENT, testPrivateKey);
+        sigGen.update(content);
+        PGPSignature sig = sigGen.generate();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ArmoredOutputStream aos = new ArmoredOutputStream(out)) {
+            sig.encode(aos);
+        }
+        return out.toByteArray();
+    }
+
+    private void addSigned(String path, byte[] content,
+            List<ManifestEntry> manifest, List<UploadEntry> uploads) throws Exception {
+        byte[] asc = sign(content);
+        manifest.add(ManifestEntry.of(path, content));
+        manifest.add(ManifestEntry.of(path + ".asc", asc));
+        uploads.add(new UploadEntry(path, content));
+        uploads.add(new UploadEntry(path + ".asc", asc));
     }
 
     private void sendWithClientDisconnect(String releaseId, List<UploadEntry> entries,
@@ -344,41 +430,38 @@ class UploadResourceTest {
 
     @Test
     void commitFailsWhenSignaturesMissing() throws Exception {
-        QuarkusTransaction.requiringNew().run(() -> {
-            User user = User.find("authId = ?1", "upload-test-user").firstResult();
-            GpgKey key = new GpgKey();
-            key.user = user;
-            key.fingerprint = "AABBCCDD";
-            key.keyId = "AABBCCDD";
-            key.publicKeyArmored = "-----BEGIN PGP PUBLIC KEY BLOCK-----\ntest\n-----END PGP PUBLIC KEY BLOCK-----";
-            key.createdAt = LocalDateTime.now();
-            key.persist();
-        });
+        String releaseId = "rest-test-missing-sig";
+        byte[] pomContent = validPom("io.quarkus.test", "no-sig", "1.0", "pom");
+        String pomPath = "io/quarkus/test/no-sig/1.0/no-sig-1.0.pom";
 
-        try {
-            String releaseId = "rest-test-missing-sig";
-            byte[] pomContent = validPom("io.quarkus.test", "no-sig", "1.0");
-            byte[] jarContent = "fake-jar".getBytes(StandardCharsets.UTF_8);
+        List<ManifestEntry> manifest = List.of(ManifestEntry.of(pomPath, pomContent));
+        subwayClient.negotiate(releaseId, manifest);
+        subwayClient.upload(releaseId, List.of(new UploadEntry(pomPath, pomContent)));
 
-            String pomPath = "io/quarkus/test/no-sig/1.0/no-sig-1.0.pom";
-            String jarPath = "io/quarkus/test/no-sig/1.0/no-sig-1.0.jar";
+        CommitResult commit = subwayClient.commit(releaseId);
+        assertThat(commit.success()).isFalse();
+        assertThat(commit.errors()).anyMatch(e -> e.contains("Missing GPG signature"));
+    }
 
-            List<ManifestEntry> manifest = List.of(
-                    ManifestEntry.of(pomPath, pomContent),
-                    ManifestEntry.of(jarPath, jarContent));
-            subwayClient.negotiate(releaseId, manifest);
-            subwayClient.upload(releaseId, List.of(
-                    new UploadEntry(pomPath, pomContent),
-                    new UploadEntry(jarPath, jarContent)));
+    @Test
+    void commitFailsWhenSourcesOrJavadocMissing() throws Exception {
+        String releaseId = "rest-test-missing-sources";
+        byte[] pomContent = validPom("io.quarkus.test", "no-sources", "1.0");
+        byte[] jarContent = "fake-jar".getBytes(StandardCharsets.UTF_8);
 
-            CommitResult commit = subwayClient.commit(releaseId);
-            assertThat(commit.success()).isFalse();
-            assertThat(commit.errors()).anyMatch(e -> e.contains("Missing GPG signature"));
-        } finally {
-            QuarkusTransaction.requiringNew().run(() -> {
-                GpgKey.delete("fingerprint = ?1", "AABBCCDD");
-            });
-        }
+        String base = "io/quarkus/test/no-sources/1.0/no-sources-1.0";
+        List<ManifestEntry> manifest = new ArrayList<>();
+        List<UploadEntry> uploads = new ArrayList<>();
+        addSigned(base + ".pom", pomContent, manifest, uploads);
+        addSigned(base + ".jar", jarContent, manifest, uploads);
+
+        subwayClient.negotiate(releaseId, manifest);
+        subwayClient.upload(releaseId, uploads);
+
+        CommitResult commit = subwayClient.commit(releaseId);
+        assertThat(commit.success()).isFalse();
+        assertThat(commit.errors()).anyMatch(e -> e.contains("missing required artifact: sources jar"));
+        assertThat(commit.errors()).anyMatch(e -> e.contains("missing required artifact: javadoc jar"));
     }
 
     // --- auth tests ---
