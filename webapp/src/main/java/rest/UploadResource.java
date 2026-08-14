@@ -24,6 +24,7 @@ import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.infrastructure.Infrastructure;
 import io.vertx.ext.web.RoutingContext;
 
+import model.GpgKey;
 import model.StagingFile;
 import model.StagingRepository;
 import model.StagingRepository.StagingStatus;
@@ -72,6 +73,12 @@ public class UploadResource {
         StagingRepository repo = StagingRepository.findByReleaseId(releaseId);
         if (repo == null) {
             User user = routingContext.get("authenticatedUser");
+
+            if (GpgKey.findByUser(user).isEmpty()) {
+                throw new jakarta.ws.rs.WebApplicationException(
+                        "No GPG keys registered. Upload your public key at Account > Security before publishing.",
+                        jakarta.ws.rs.core.Response.Status.BAD_REQUEST);
+            }
             String ip = routingContext.get("originIp");
 
             repo = new StagingRepository();
