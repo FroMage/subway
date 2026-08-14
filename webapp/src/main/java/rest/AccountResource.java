@@ -1,6 +1,7 @@
 package rest;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -34,7 +35,15 @@ public class AccountResource extends ControllerWithUser<User> {
     }
 
     public record GpgKeyView(long id, String fingerprint, String keyId, List<String> userIds,
-            LocalDateTime createdAt) {
+            String algorithm, int bitStrength, LocalDateTime keyCreatedAt, LocalDateTime expiresAt,
+            LocalDateTime addedAt) {
+
+        public String type() {
+            if (algorithm.startsWith("Ed") || algorithm.startsWith("X")) {
+                return algorithm;
+            }
+            return algorithm + " " + bitStrength;
+        }
     }
 
     @Inject
@@ -144,11 +153,23 @@ public class AccountResource extends ControllerWithUser<User> {
         List<GpgKeyView> views = new ArrayList<>();
         for (GpgKey key : keys) {
             List<String> userIds = List.of();
+            String algorithm = "Unknown";
+            int bitStrength = 0;
+            LocalDateTime keyCreatedAt = null;
+            LocalDateTime expiresAt = null;
             try {
-                userIds = PgpVerifier.parsePublicKey(key.publicKeyArmored).userIds();
+                PgpVerifier.ParsedKey parsed = PgpVerifier.parsePublicKey(key.publicKeyArmored);
+                userIds = parsed.userIds();
+                algorithm = parsed.algorithm();
+                bitStrength = parsed.bitStrength();
+                keyCreatedAt = LocalDateTime.ofInstant(parsed.createdAt(), ZoneId.systemDefault());
+                if (parsed.expiresAt() != null) {
+                    expiresAt = LocalDateTime.ofInstant(parsed.expiresAt(), ZoneId.systemDefault());
+                }
             } catch (Exception ignored) {
             }
-            views.add(new GpgKeyView(key.id, key.fingerprint, key.keyId, userIds, key.createdAt));
+            views.add(new GpgKeyView(key.id, key.fingerprint, key.keyId, userIds,
+                    algorithm, bitStrength, keyCreatedAt, expiresAt, key.createdAt));
         }
         return views;
     }

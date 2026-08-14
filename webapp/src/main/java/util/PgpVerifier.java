@@ -9,11 +9,13 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 
 import org.bouncycastle.bcpg.ArmoredInputStream;
+import org.bouncycastle.bcpg.PublicKeyAlgorithmTags;
 import org.bouncycastle.openpgp.PGPCompressedData;
 import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPObjectFactory;
@@ -37,7 +39,8 @@ public class PgpVerifier {
             "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x",
     };
 
-    public record ParsedKey(String fingerprint, String keyId, List<String> userIds) {
+    public record ParsedKey(String fingerprint, String keyId, List<String> userIds,
+            String algorithm, int bitStrength, Instant createdAt, Instant expiresAt) {
     }
 
     public static ParsedKey parsePublicKey(String armoredKey) throws IOException, PGPException {
@@ -54,8 +57,32 @@ public class PgpVerifier {
                 userIds.add(it.next());
             }
 
-            return new ParsedKey(fingerprint, keyIdHex, userIds);
+            String algorithm = algorithmName(masterKey.getAlgorithm());
+            int bitStrength = masterKey.getBitStrength();
+            Instant createdAt = masterKey.getCreationTime().toInstant();
+            long validSeconds = masterKey.getValidSeconds();
+            Instant expiresAt = validSeconds > 0 ? createdAt.plusSeconds(validSeconds) : null;
+
+            return new ParsedKey(fingerprint, keyIdHex, userIds, algorithm, bitStrength, createdAt, expiresAt);
         }
+    }
+
+    private static String algorithmName(int algorithm) {
+        return switch (algorithm) {
+            case PublicKeyAlgorithmTags.RSA_GENERAL, PublicKeyAlgorithmTags.RSA_SIGN,
+                    PublicKeyAlgorithmTags.RSA_ENCRYPT -> "RSA";
+            case PublicKeyAlgorithmTags.DSA -> "DSA";
+            case PublicKeyAlgorithmTags.ECDSA -> "ECDSA";
+            case PublicKeyAlgorithmTags.EDDSA_LEGACY -> "EdDSA";
+            case PublicKeyAlgorithmTags.Ed25519 -> "Ed25519";
+            case PublicKeyAlgorithmTags.Ed448 -> "Ed448";
+            case PublicKeyAlgorithmTags.ECDH -> "ECDH";
+            case PublicKeyAlgorithmTags.ELGAMAL_ENCRYPT,
+                    PublicKeyAlgorithmTags.ELGAMAL_GENERAL -> "ElGamal";
+            case PublicKeyAlgorithmTags.X25519 -> "X25519";
+            case PublicKeyAlgorithmTags.X448 -> "X448";
+            default -> "Unknown (" + algorithm + ")";
+        };
     }
 
     public static boolean verifyDetachedSignature(byte[] content, byte[] ascSignature,

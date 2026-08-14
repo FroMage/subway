@@ -159,8 +159,10 @@
             <thead>
                 <tr>
                     <th>Fingerprint</th>
+                    <th>Type</th>
                     <th>User IDs</th>
-                    <th>Added</th>
+                    <th>Key Created</th>
+                    <th>Expires</th>
                     <th></th>
                 </tr>
             </thead>
@@ -168,8 +170,10 @@
                 {#for key in gpgKeys}
                 <tr>
                     <td><code>{key.fingerprint}</code></td>
+                    <td>{key.type}</td>
                     <td>{#for uid in key.userIds}{uid}{#if !uid_isLast}<br>{/if}{/for}</td>
-                    <td>{key.createdAt.format()}</td>
+                    <td>{#if key.keyCreatedAt}{key.keyCreatedAt.format()}{#else}—{/if}</td>
+                    <td>{#if key.expiresAt}{key.expiresAt.format()}{#else}Never{/if}</td>
                     <td>
                         <form method="post" action="{uri:AccountResource.deleteGpgKey(0)}" style="display:inline">
                             {#authenticityToken /}
