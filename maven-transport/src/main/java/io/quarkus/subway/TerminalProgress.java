@@ -17,13 +17,22 @@ class TerminalProgress {
 
     private final PrintStream out;
     private final boolean color;
+    private final long startNanos;
     private long bytesUploaded;
     private long uploadStartNanos;
+    private long negotiateNanos;
+    private long uploadNanos;
+    private long validateNanos;
 
     TerminalProgress() {
         this.out = System.out;
         this.color = !System.getenv().containsKey("NO_COLOR")
                 && System.console() != null;
+        this.startNanos = System.nanoTime();
+    }
+
+    void negotiateDone() {
+        negotiateNanos = System.nanoTime() - startNanos;
     }
 
     void negotiating(String releaseId, int totalArtifacts, int needed) {
@@ -89,6 +98,7 @@ class TerminalProgress {
     }
 
     void uploadComplete(int fileCount) {
+        uploadNanos = System.nanoTime() - startNanos - negotiateNanos;
         out.println();
     }
 
@@ -135,18 +145,33 @@ class TerminalProgress {
     }
 
     void validationDone() {
+        validateNanos = System.nanoTime() - startNanos - negotiateNanos - uploadNanos;
         String check = color ? GREEN + "✓" + RESET : "done";
         out.println(CLEAR_LINE + label("Validating") + "  " + check);
     }
 
     void validationFailed() {
+        validateNanos = System.nanoTime() - startNanos - negotiateNanos - uploadNanos;
         String cross = color ? "\033[31m✗" + RESET : "FAILED";
         out.println(CLEAR_LINE + label("Validating") + "  " + cross);
     }
 
     void published(String releaseId, int artifactCount, long totalBytes) {
         printStage("Published", releaseId + " (" + artifactCount + " artifacts, "
-                + humanSize(totalBytes) + ")");
+                + humanSize(totalBytes) + ") in " + formatNanos(System.nanoTime() - startNanos));
+        printStage("", dim("negotiate " + formatNanos(negotiateNanos)
+                + "  upload " + formatNanos(uploadNanos)
+                + "  validate " + formatNanos(validateNanos)));
+    }
+
+    private static String formatNanos(long nanos) {
+        double seconds = nanos / 1_000_000_000.0;
+        if (seconds < 60) {
+            return String.format("%.1fs", seconds);
+        }
+        int mins = (int) (seconds / 60);
+        double secs = seconds - mins * 60;
+        return String.format("%dm %.1fs", mins, secs);
     }
 
     private String label(String stage) {

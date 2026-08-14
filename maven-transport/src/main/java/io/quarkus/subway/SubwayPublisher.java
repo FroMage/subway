@@ -53,6 +53,7 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
             NegotiateResult result = client.negotiate(releaseId, manifest);
             Set<String> needed = result.neededPaths(manifest);
             progress.negotiating(releaseId, manifest.size(), needed.size());
+            progress.negotiateDone();
 
             while (!needed.isEmpty()) {
                 List<UploadEntry> entries = buildUploadEntries(store, needed);
