@@ -1,0 +1,56 @@
+package model;
+
+import java.util.List;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+
+import io.quarkus.hibernate.orm.panache.PanacheEntity;
+
+@Table(name = "module_metadata")
+@Entity
+public class ModuleMetadata extends PanacheEntity {
+
+    @ManyToOne(optional = false)
+    @JoinColumn(name = "staging_repository_id")
+    public StagingRepository stagingRepository;
+
+    public String groupId;
+    public String artifactId;
+    public String version;
+    public String packaging;
+
+    public String name;
+    @Column(columnDefinition = "text")
+    public String description;
+
+    public String parentGroupId;
+    public String parentArtifactId;
+    public String parentVersion;
+
+    @Column(columnDefinition = "text")
+    public String dependenciesJson;
+
+    @Column(columnDefinition = "text")
+    public String managedDependenciesJson;
+
+    @Column(columnDefinition = "text")
+    public String licensesJson;
+
+    public String javaVersion;
+
+    public String scmUrl;
+
+    public boolean resolutionSuccessful;
+
+    public static List<ModuleMetadata> findByRepository(StagingRepository repo) {
+        return find("stagingRepository = ?1 order by groupId, artifactId, version", repo).list();
+    }
+
+    public static ModuleMetadata findByRepositoryAndId(StagingRepository repo, long moduleId) {
+        return find("id = ?1 and stagingRepository = ?2", moduleId, repo).firstResult();
+    }
+}

@@ -21,6 +21,7 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.response.ExtractableResponse;
 import io.restassured.response.Response;
 import io.restassured.response.ValidatableResponse;
+import model.ModuleMetadata;
 import model.StagingFile;
 import model.StagingRepository;
 import model.User;
@@ -38,6 +39,7 @@ class UploadsResourceTest {
     private static final byte[] SHA1_CONTENT = "abc123".getBytes(StandardCharsets.UTF_8);
 
     private static volatile long uploadId;
+    private static volatile long moduleId;
 
     private RenardeCookieFilter cookieFilter;
 
@@ -69,6 +71,27 @@ class UploadsResourceTest {
                 createFile(repo, POM_PATH, POM_CONTENT);
                 createFile(repo, JAR_PATH, JAR_CONTENT);
                 createFile(repo, SHA1_PATH, SHA1_CONTENT);
+
+                ModuleMetadata meta = new ModuleMetadata();
+                meta.stagingRepository = repo;
+                meta.groupId = "io.quarkus.test";
+                meta.artifactId = "browse";
+                meta.version = "1.0";
+                meta.packaging = "jar";
+                meta.name = "Test Browse Module";
+                meta.description = "A test module";
+                meta.parentGroupId = "io.quarkus";
+                meta.parentArtifactId = "quarkus-parent";
+                meta.parentVersion = "1.0";
+                meta.javaVersion = "17";
+                meta.scmUrl = "https://github.com/test/browse";
+                meta.resolutionSuccessful = true;
+                meta.dependenciesJson = "[{\"groupId\":\"io.quarkus\",\"artifactId\":\"quarkus-core\","
+                        + "\"version\":\"3.0.0\",\"type\":\"jar\",\"scope\":\"compile\","
+                        + "\"classifier\":null,\"optional\":false}]";
+                meta.licensesJson = "[{\"name\":\"Apache-2.0\",\"url\":\"https://www.apache.org/licenses/LICENSE-2.0\"}]";
+                meta.persist();
+                moduleId = meta.id;
             });
         }
     }
@@ -193,6 +216,70 @@ class UploadsResourceTest {
                 .extract().body().asByteArray();
 
         assertThat(body).isEqualTo(JAR_CONTENT);
+    }
+
+    @Test
+    void detailPageShowsModuleListing() {
+        given()
+                .filter(cookieFilter)
+                .get("/uploads/" + uploadId)
+                .then()
+                .statusCode(200)
+                .body(containsString("Modules"))
+                .body(containsString("io.quarkus.test"))
+                .body(containsString("browse"))
+                .body(containsString("1.0"))
+                .body(containsString("/module/" + moduleId));
+    }
+
+    @Test
+    void moduleDetailShowsMetadata() {
+        given()
+                .filter(cookieFilter)
+                .get("/uploads/" + uploadId + "/module/" + moduleId)
+                .then()
+                .statusCode(200)
+                .body(containsString("io.quarkus.test"))
+                .body(containsString("browse"))
+                .body(containsString("1.0"))
+                .body(containsString("Test Browse Module"))
+                .body(containsString("A test module"))
+                .body(containsString("quarkus-parent"))
+                .body(containsString("Java Version"))
+                .body(containsString("17"));
+    }
+
+    @Test
+    void moduleDetailShowsDependencies() {
+        given()
+                .filter(cookieFilter)
+                .get("/uploads/" + uploadId + "/module/" + moduleId)
+                .then()
+                .statusCode(200)
+                .body(containsString("Dependencies"))
+                .body(containsString("quarkus-core"))
+                .body(containsString("3.0.0"));
+    }
+
+    @Test
+    void moduleDetailShowsLicenses() {
+        given()
+                .filter(cookieFilter)
+                .get("/uploads/" + uploadId + "/module/" + moduleId)
+                .then()
+                .statusCode(200)
+                .body(containsString("Licenses"))
+                .body(containsString("Apache-2.0"));
+    }
+
+    @Test
+    void moduleDetailShowsScmLink() {
+        given()
+                .filter(cookieFilter)
+                .get("/uploads/" + uploadId + "/module/" + moduleId)
+                .then()
+                .statusCode(200)
+                .body(containsString("https://github.com/test/browse"));
     }
 
     @Test

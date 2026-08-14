@@ -68,5 +68,31 @@
 </table>
 {/if}
 
+{#if !modules.isEmpty}
+<h4 class="mt-4">Modules</h4>
+<table class="table table-sm table-hover" id="modulesTable">
+    <thead>
+        <tr>
+            <th>Group ID</th>
+            <th>Artifact ID</th>
+            <th>Version</th>
+            <th>Packaging</th>
+            <th>Resolved</th>
+        </tr>
+    </thead>
+    <tbody>
+        {#for module in modules}
+        <tr>
+            <td>{module.groupId}</td>
+            <td><a href="/uploads/{upload.id}/module/{module.id}">{module.artifactId}</a></td>
+            <td>{module.version}</td>
+            <td>{module.packaging ?: 'jar'}</td>
+            <td>{#if module.resolved}<span class="badge bg-success">Yes</span>{#else}<span class="badge bg-warning">Partial</span>{/if}</td>
+        </tr>
+        {/for}
+    </tbody>
+</table>
+{/if}
+
 <a href="{uri:UploadsResource.list()}" class="btn btn-secondary">Back to uploads</a>
 {/include}

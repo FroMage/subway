@@ -25,6 +25,7 @@ import model.StagingFile;
 import model.StagingRepository;
 import model.StagingRepository.StagingStatus;
 import model.User;
+import util.MavenMetadataExtractor;
 
 import org.jboss.logging.Logger;
 
@@ -35,6 +36,9 @@ public class UploadResource {
 
     @Inject
     RoutingContext routingContext;
+
+    @Inject
+    MavenMetadataExtractor metadataExtractor;
 
     // --- v2: streaming protocol (negotiate → upload-async → commit) ---
 
@@ -129,6 +133,12 @@ public class UploadResource {
         if (missing.isEmpty()) {
             repo.status = StagingStatus.DEPLOYED;
             repo.deployedAt = LocalDateTime.now();
+
+            try {
+                metadataExtractor.extractMetadata(repo);
+            } catch (Exception e) {
+                log.warnf("Metadata extraction failed for %s: %s", releaseId, e.getMessage());
+            }
 
             double seconds = Duration.between(
                     repo.createdAt.atZone(ZoneId.systemDefault()).toInstant(),

@@ -19,15 +19,22 @@ import jakarta.transaction.Transactional;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.core.Response;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import model.ModuleMetadata;
 import model.StagingFile;
 import model.StagingRepository;
 import model.User;
+import util.MavenMetadataExtractor;
 
 import org.jboss.resteasy.reactive.RestPath;
 
 @Authenticated
 @Path("/uploads")
 public class UploadsResource extends ControllerWithUser<User> {
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     public record UploadSummary(long id, String releaseId, LocalDateTime createdAt,
             LocalDateTime deployedAt, String originIp, String status,
@@ -41,16 +48,26 @@ public class UploadsResource extends ControllerWithUser<User> {
     public record BreadcrumbEntry(String name, String path) {
     }
 
+    public record ModuleSummary(long id, String groupId, String artifactId, String version,
+            String packaging, boolean resolved) {
+    }
+
     @CheckedTemplate
     static class Templates {
         public static native TemplateInstance list(User user, List<UploadSummary> uploads);
 
         public static native TemplateInstance detail(User user, UploadSummary upload,
-                List<DirectoryEntry> entries, List<BreadcrumbEntry> breadcrumbs);
+                List<DirectoryEntry> entries, List<BreadcrumbEntry> breadcrumbs,
+                List<ModuleSummary> modules);
 
         public static native TemplateInstance viewFile(User user, UploadSummary upload,
                 String filePath, String fileName, String content, boolean viewable,
                 long fileSize, List<BreadcrumbEntry> breadcrumbs, String parentPath);
+
+        public static native TemplateInstance moduleDetail(User user, UploadSummary upload,
+                ModuleMetadata module, List<MavenMetadataExtractor.DepInfo> dependencies,
+                List<MavenMetadataExtractor.DepInfo> managedDependencies,
+                List<MavenMetadataExtractor.LicenseInfo> licenses);
     }
 
     public TemplateInstance list() {
@@ -130,6 +147,45 @@ public class UploadsResource extends ControllerWithUser<User> {
                 .build();
     }
 
+    @Path("/{id}/module/{moduleId}")
+    public TemplateInstance moduleDetail(@RestPath long id, @RestPath long moduleId) {
+        StagingRepository repo = StagingRepository.findById(id);
+        if (repo == null || !repo.user.id.equals(getUser().id)) {
+            return list();
+        }
+
+        ModuleMetadata module = ModuleMetadata.findByRepositoryAndId(repo, moduleId);
+        if (module == null) {
+            return detail(id);
+        }
+
+        List<StagingFile> receivedFiles = StagingFile.findByRepository(repo).stream()
+                .filter(f -> f.receivedAt != null).toList();
+        long totalSize = receivedFiles.stream().mapToLong(f -> f.size).sum();
+        UploadSummary summary = new UploadSummary(repo.id, repo.releaseId, repo.createdAt,
+                repo.deployedAt, repo.originIp, repo.status.name(), receivedFiles.size(), totalSize);
+
+        List<MavenMetadataExtractor.DepInfo> dependencies = parseJson(module.dependenciesJson,
+                new TypeReference<>() {});
+        List<MavenMetadataExtractor.DepInfo> managedDependencies = parseJson(module.managedDependenciesJson,
+                new TypeReference<>() {});
+        List<MavenMetadataExtractor.LicenseInfo> licenses = parseJson(module.licensesJson,
+                new TypeReference<>() {});
+
+        return Templates.moduleDetail(getUser(), summary, module, dependencies, managedDependencies, licenses);
+    }
+
+    private static <T> List<T> parseJson(String json, TypeReference<List<T>> typeRef) {
+        if (json == null) {
+            return List.of();
+        }
+        try {
+            return MAPPER.readValue(json, typeRef);
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
     private TemplateInstance browseInternal(long id, String path) {
         StagingRepository repo = StagingRepository.findById(id);
         if (repo == null || !repo.user.id.equals(getUser().id)) {
@@ -178,7 +234,12 @@ public class UploadsResource extends ControllerWithUser<User> {
         UploadSummary summary = new UploadSummary(repo.id, repo.releaseId, repo.createdAt,
                 repo.deployedAt, repo.originIp, repo.status.name(), receivedFiles.size(), totalSize);
 
-        return Templates.detail(getUser(), summary, entries, breadcrumbs);
+        List<ModuleSummary> modules = ModuleMetadata.findByRepository(repo).stream()
+                .map(m -> new ModuleSummary(m.id, m.groupId, m.artifactId, m.version,
+                        m.packaging, m.resolutionSuccessful))
+                .toList();
+
+        return Templates.detail(getUser(), summary, entries, breadcrumbs, modules);
     }
 
     private List<BreadcrumbEntry> buildBreadcrumbs(String path) {

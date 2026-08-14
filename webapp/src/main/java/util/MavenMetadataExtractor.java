@@ -1,0 +1,305 @@
+package util;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.sql.Blob;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Properties;
+
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.transaction.Transactional;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import model.ModuleMetadata;
+import model.StagingFile;
+import model.StagingRepository;
+
+import org.apache.maven.model.Dependency;
+import org.apache.maven.model.Model;
+import org.apache.maven.model.Parent;
+import org.apache.maven.model.Repository;
+import org.apache.maven.model.building.DefaultModelBuilderFactory;
+import org.apache.maven.model.building.DefaultModelBuildingRequest;
+import org.apache.maven.model.building.ModelBuilder;
+import org.apache.maven.model.building.ModelBuildingException;
+import org.apache.maven.model.building.ModelBuildingRequest;
+import org.apache.maven.model.building.ModelBuildingResult;
+import org.apache.maven.model.building.ModelSource;
+import org.apache.maven.model.io.xpp3.MavenXpp3Reader;
+import org.apache.maven.model.resolution.InvalidRepositoryException;
+import org.apache.maven.model.resolution.ModelResolver;
+import org.apache.maven.model.resolution.UnresolvableModelException;
+import org.jboss.logging.Logger;
+
+@ApplicationScoped
+public class MavenMetadataExtractor {
+
+    private static final Logger log = Logger.getLogger(MavenMetadataExtractor.class);
+    private static final String MAVEN_CENTRAL = "https://repo1.maven.org/maven2/";
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    @Transactional
+    public void extractMetadata(StagingRepository repo) {
+        List<StagingFile> files = StagingFile.findByRepository(repo);
+        Map<String, byte[]> pomCache = new HashMap<>();
+
+        for (StagingFile sf : files) {
+            if (sf.receivedAt != null && sf.path.endsWith(".pom")) {
+                byte[] content = readBlob(sf.content);
+                if (content != null) {
+                    pomCache.put(sf.path, content);
+                }
+            }
+        }
+
+        if (pomCache.isEmpty()) {
+            return;
+        }
+
+        ModelBuilder modelBuilder = new DefaultModelBuilderFactory().newInstance();
+        HttpClient httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .build();
+
+        for (Map.Entry<String, byte[]> entry : pomCache.entrySet()) {
+            String path = entry.getKey();
+            byte[] pomBytes = entry.getValue();
+
+            try {
+                StagingModelResolver resolver = new StagingModelResolver(pomCache, httpClient);
+
+                DefaultModelBuildingRequest request = new DefaultModelBuildingRequest();
+                request.setModelSource(new ByteArrayModelSource(path, pomBytes));
+                request.setModelResolver(resolver);
+                request.setValidationLevel(ModelBuildingRequest.VALIDATION_LEVEL_MINIMAL);
+                request.setProcessPlugins(false);
+                request.setSystemProperties(System.getProperties());
+
+                ModelBuildingResult result = modelBuilder.build(request);
+                Model effectiveModel = result.getEffectiveModel();
+
+                persistModule(repo, effectiveModel, true);
+            } catch (ModelBuildingException e) {
+                log.warnf("Failed to build effective POM for %s: %s", path, e.getMessage());
+                persistFromRawPom(repo, pomBytes, path);
+            }
+        }
+    }
+
+    private void persistModule(StagingRepository repo, Model model, boolean resolved) {
+        ModuleMetadata meta = new ModuleMetadata();
+        meta.stagingRepository = repo;
+        meta.groupId = model.getGroupId();
+        meta.artifactId = model.getArtifactId();
+        meta.version = model.getVersion();
+        meta.packaging = model.getPackaging();
+        meta.name = model.getName();
+        meta.description = model.getDescription();
+        meta.resolutionSuccessful = resolved;
+
+        if (model.getParent() != null) {
+            meta.parentGroupId = model.getParent().getGroupId();
+            meta.parentArtifactId = model.getParent().getArtifactId();
+            meta.parentVersion = model.getParent().getVersion();
+        }
+
+        meta.dependenciesJson = toJson(model.getDependencies().stream()
+                .map(MavenMetadataExtractor::toDep).toList());
+
+        if (model.getDependencyManagement() != null) {
+            meta.managedDependenciesJson = toJson(
+                    model.getDependencyManagement().getDependencies().stream()
+                            .map(MavenMetadataExtractor::toDep).toList());
+        }
+
+        meta.licensesJson = toJson(model.getLicenses().stream()
+                .map(l -> new LicenseInfo(l.getName(), l.getUrl())).toList());
+
+        meta.javaVersion = extractJavaVersion(model);
+        if (model.getScm() != null) {
+            meta.scmUrl = model.getScm().getUrl();
+        }
+
+        meta.persist();
+    }
+
+    private void persistFromRawPom(StagingRepository repo, byte[] pomBytes, String path) {
+        try {
+            MavenXpp3Reader reader = new MavenXpp3Reader();
+            Model rawModel = reader.read(new InputStreamReader(
+                    new ByteArrayInputStream(pomBytes), StandardCharsets.UTF_8));
+            if (rawModel.getGroupId() == null && rawModel.getParent() != null) {
+                rawModel.setGroupId(rawModel.getParent().getGroupId());
+            }
+            if (rawModel.getVersion() == null && rawModel.getParent() != null) {
+                rawModel.setVersion(rawModel.getParent().getVersion());
+            }
+            persistModule(repo, rawModel, false);
+        } catch (Exception e) {
+            log.warnf("Failed to parse raw POM %s: %s", path, e.getMessage());
+        }
+    }
+
+    private static String extractJavaVersion(Model model) {
+        Properties props = model.getProperties();
+        if (props == null) {
+            return null;
+        }
+        String release = props.getProperty("maven.compiler.release");
+        if (release != null) {
+            return release;
+        }
+        String target = props.getProperty("maven.compiler.target");
+        if (target != null) {
+            return target;
+        }
+        return props.getProperty("maven.compiler.source");
+    }
+
+    private static DepInfo toDep(Dependency d) {
+        return new DepInfo(d.getGroupId(), d.getArtifactId(), d.getVersion(),
+                d.getType(), d.getScope(), d.getClassifier(), d.isOptional());
+    }
+
+    private static String toJson(Object obj) {
+        try {
+            String json = MAPPER.writeValueAsString(obj);
+            return "[]".equals(json) ? null : json;
+        } catch (JsonProcessingException e) {
+            return null;
+        }
+    }
+
+    private static byte[] readBlob(Blob blob) {
+        if (blob == null) {
+            return null;
+        }
+        try {
+            return blob.getBytes(1, (int) blob.length());
+        } catch (SQLException e) {
+            log.warn("Failed to read blob", e);
+            return null;
+        }
+    }
+
+    public record DepInfo(String groupId, String artifactId, String version,
+            String type, String scope, String classifier, boolean optional) {
+    }
+
+    public record LicenseInfo(String name, String url) {
+    }
+
+    static class ByteArrayModelSource implements ModelSource {
+        private final String location;
+        private final byte[] content;
+
+        ByteArrayModelSource(String location, byte[] content) {
+            this.location = location;
+            this.content = content;
+        }
+
+        @Override
+        public InputStream getInputStream() {
+            return new ByteArrayInputStream(content);
+        }
+
+        @Override
+        public String getLocation() {
+            return location;
+        }
+    }
+
+    static class StagingModelResolver implements ModelResolver {
+        private final Map<String, byte[]> stagingPoms;
+        private final HttpClient httpClient;
+        private final Map<String, byte[]> downloadCache = new HashMap<>();
+
+        StagingModelResolver(Map<String, byte[]> stagingPoms, HttpClient httpClient) {
+            this.stagingPoms = stagingPoms;
+            this.httpClient = httpClient;
+        }
+
+        @Override
+        public ModelSource resolveModel(String groupId, String artifactId, String version)
+                throws UnresolvableModelException {
+            String path = toPath(groupId, artifactId, version);
+            byte[] content = stagingPoms.get(path);
+            if (content != null) {
+                return new ByteArrayModelSource(path, content);
+            }
+
+            content = downloadCache.get(path);
+            if (content != null) {
+                return new ByteArrayModelSource(path, content);
+            }
+
+            content = downloadFromCentral(path);
+            if (content != null) {
+                downloadCache.put(path, content);
+                return new ByteArrayModelSource(path, content);
+            }
+
+            throw new UnresolvableModelException(
+                    "Could not resolve " + groupId + ":" + artifactId + ":" + version,
+                    groupId, artifactId, version);
+        }
+
+        @Override
+        public ModelSource resolveModel(Parent parent) throws UnresolvableModelException {
+            return resolveModel(parent.getGroupId(), parent.getArtifactId(), parent.getVersion());
+        }
+
+        @Override
+        public ModelSource resolveModel(Dependency dependency) throws UnresolvableModelException {
+            return resolveModel(dependency.getGroupId(), dependency.getArtifactId(), dependency.getVersion());
+        }
+
+        @Override
+        public void addRepository(Repository repository) throws InvalidRepositoryException {
+        }
+
+        @Override
+        public void addRepository(Repository repository, boolean replace) throws InvalidRepositoryException {
+        }
+
+        @Override
+        public ModelResolver newCopy() {
+            return new StagingModelResolver(stagingPoms, httpClient);
+        }
+
+        private byte[] downloadFromCentral(String path) {
+            try {
+                HttpRequest request = HttpRequest.newBuilder()
+                        .uri(URI.create(MAVEN_CENTRAL + path))
+                        .timeout(Duration.ofSeconds(15))
+                        .build();
+                HttpResponse<byte[]> response = httpClient.send(request,
+                        HttpResponse.BodyHandlers.ofByteArray());
+                if (response.statusCode() == 200) {
+                    return response.body();
+                }
+            } catch (IOException | InterruptedException e) {
+                log.debugf("Failed to download %s from Maven Central: %s", path, e.getMessage());
+            }
+            return null;
+        }
+
+        private static String toPath(String groupId, String artifactId, String version) {
+            return groupId.replace('.', '/') + "/" + artifactId + "/" + version
+                    + "/" + artifactId + "-" + version + ".pom";
+        }
+    }
+}

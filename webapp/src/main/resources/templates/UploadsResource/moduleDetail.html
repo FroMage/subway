@@ -1,0 +1,93 @@
+{#include main}
+{#title}{module.groupId}:{module.artifactId} - Subway{/title}
+<h1>Module Detail</h1>
+
+<div class="card mb-4">
+    <div class="card-body">
+        <h5 class="card-title">{module.groupId}:{module.artifactId}:{module.version}</h5>
+        <div class="row">
+            <div class="col-md-6">
+                <p>Group ID: <code>{module.groupId}</code></p>
+                <p>Artifact ID: <code>{module.artifactId}</code></p>
+                <p>Version: <code>{module.version}</code></p>
+                <p>Packaging: {module.packaging ?: 'jar'}</p>
+                {#if module.name}<p>Name: {module.name}</p>{/if}
+                {#if module.description}<p>Description: {module.description}</p>{/if}
+            </div>
+            <div class="col-md-6">
+                {#if module.parentGroupId}
+                <p>Parent: <code>{module.parentGroupId}:{module.parentArtifactId}:{module.parentVersion}</code></p>
+                {/if}
+                {#if module.javaVersion}<p>Java Version: {module.javaVersion}</p>{/if}
+                {#if module.scmUrl}<p>SCM: <a href="{module.scmUrl}">{module.scmUrl}</a></p>{/if}
+                <p>Resolution: {#if module.resolutionSuccessful}<span class="badge bg-success">Full</span>{#else}<span class="badge bg-warning">Partial (raw POM)</span>{/if}</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+{#if !licenses.isEmpty}
+<h4>Licenses</h4>
+<ul>
+    {#for license in licenses}
+    <li>{#if license.url}<a href="{license.url}">{license.name ?: license.url}</a>{#else}{license.name}{/if}</li>
+    {/for}
+</ul>
+{/if}
+
+{#if !dependencies.isEmpty}
+<h4>Dependencies</h4>
+<table class="table table-sm" id="dependenciesTable">
+    <thead>
+        <tr>
+            <th>Group ID</th>
+            <th>Artifact ID</th>
+            <th>Version</th>
+            <th>Scope</th>
+            <th>Type</th>
+            <th>Optional</th>
+        </tr>
+    </thead>
+    <tbody>
+        {#for dep in dependencies}
+        <tr>
+            <td>{dep.groupId}</td>
+            <td>{dep.artifactId}</td>
+            <td>{dep.version}</td>
+            <td>{dep.scope ?: 'compile'}</td>
+            <td>{dep.type ?: 'jar'}</td>
+            <td>{#if dep.optional}Yes{/if}</td>
+        </tr>
+        {/for}
+    </tbody>
+</table>
+{/if}
+
+{#if !managedDependencies.isEmpty}
+<h4>Managed Dependencies</h4>
+<table class="table table-sm" id="managedDepsTable">
+    <thead>
+        <tr>
+            <th>Group ID</th>
+            <th>Artifact ID</th>
+            <th>Version</th>
+            <th>Scope</th>
+            <th>Type</th>
+        </tr>
+    </thead>
+    <tbody>
+        {#for dep in managedDependencies}
+        <tr>
+            <td>{dep.groupId}</td>
+            <td>{dep.artifactId}</td>
+            <td>{dep.version}</td>
+            <td>{dep.scope ?: 'compile'}</td>
+            <td>{dep.type ?: 'jar'}</td>
+        </tr>
+        {/for}
+    </tbody>
+</table>
+{/if}
+
+<a href="/uploads/{upload.id}" class="btn btn-secondary">Back to upload</a>
+{/include}
