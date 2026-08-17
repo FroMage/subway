@@ -7,11 +7,14 @@ import static org.hamcrest.CoreMatchers.containsString;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import jakarta.inject.Inject;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import io.quarkiverse.renarde.oidc.test.MockGoogleOidc;
 import io.quarkiverse.renarde.oidc.test.RenardeCookieFilter;
+import io.quarkus.mailer.MockMailbox;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.response.ExtractableResponse;
@@ -19,10 +22,14 @@ import io.restassured.response.Response;
 import io.restassured.response.ValidatableResponse;
 import model.PersonalAccessToken;
 import model.User;
+import model.VerifiedEmail;
 
 @MockGoogleOidc
 @QuarkusTest
 class AccountResourceTest {
+
+    @Inject
+    MockMailbox mailbox;
 
     private RenardeCookieFilter cookieFilter;
 
@@ -30,6 +37,7 @@ class AccountResourceTest {
     void setup() {
         cookieFilter = new RenardeCookieFilter();
         follow("/_renarde/security/login-google", cookieFilter);
+        mailbox.clear();
     }
 
     @Test
@@ -151,6 +159,58 @@ class AccountResourceTest {
             return pat != null;
         });
         assertThat(exists).as("Other user's token should not be deleted").isTrue();
+    }
+
+    @Test
+    void addEmailSendsVerification() {
+        given()
+                .filter(cookieFilter)
+                .formParam("email", "newtest@example.com")
+                .post("/account/security/add-email")
+                .then()
+                .statusCode(200);
+
+        assertThat(mailbox.getMailsSentTo("newtest@example.com")).hasSize(1);
+        assertThat(mailbox.getMailsSentTo("newtest@example.com").get(0).getSubject())
+                .contains("Verify");
+
+        VerifiedEmail ve = QuarkusTransaction.requiringNew().call(() -> {
+            User user = User.find("email", "google@example.com").firstResult();
+            return VerifiedEmail.findByUserAndEmail(user, "newtest@example.com");
+        });
+        assertThat(ve).isNotNull();
+        assertThat(ve.verified).isFalse();
+        assertThat(ve.verificationToken).isNotNull();
+    }
+
+    @Test
+    void verifyEmailViaToken() {
+        given()
+                .filter(cookieFilter)
+                .formParam("email", "verify-me@example.com")
+                .post("/account/security/add-email")
+                .then()
+                .statusCode(200);
+
+        String token = QuarkusTransaction.requiringNew().call(() -> {
+            User user = User.find("email", "google@example.com").firstResult();
+            VerifiedEmail ve = VerifiedEmail.findByUserAndEmail(user, "verify-me@example.com");
+            return ve.verificationToken;
+        });
+
+        given()
+                .filter(cookieFilter)
+                .queryParam("token", token)
+                .get("/account/security/verify-email")
+                .then()
+                .statusCode(200);
+
+        boolean verified = QuarkusTransaction.requiringNew().call(() -> {
+            User user = User.find("email", "google@example.com").firstResult();
+            VerifiedEmail ve = VerifiedEmail.findByUserAndEmail(user, "verify-me@example.com");
+            return ve.verified;
+        });
+        assertThat(verified).isTrue();
     }
 
     @Test

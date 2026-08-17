@@ -1,0 +1,8 @@
+Hello {userName},
+
+Please verify your email address by visiting:
+{verifyUrl}
+
+If you did not request this, you can safely ignore this email.
+
+-- Subway

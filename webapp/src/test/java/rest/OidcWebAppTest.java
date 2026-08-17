@@ -13,11 +13,14 @@ import org.junit.jupiter.api.Test;
 
 import io.quarkiverse.renarde.oidc.test.MockGoogleOidc;
 import io.quarkiverse.renarde.oidc.test.RenardeCookieFilter;
+import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.response.ExtractableResponse;
 import io.restassured.response.Response;
 import io.restassured.response.ValidatableResponse;
+import model.User;
+import model.VerifiedEmail;
 
 @MockGoogleOidc
 @QuarkusTest
@@ -90,6 +93,20 @@ public class OidcWebAppTest {
                 .statusCode(200)
                 .body(containsString("Dashboard"))
                 .body(containsString("Foo Bar"));
+    }
+
+    @Test
+    public void testOidcLoginCreatesVerifiedEmail() {
+        RenardeCookieFilter cookieFilter = new RenardeCookieFilter();
+        follow("/_renarde/security/login-google", cookieFilter);
+
+        List<VerifiedEmail> emails = QuarkusTransaction.requiringNew().call(() -> {
+            User user = User.find("email", "google@example.com").firstResult();
+            assertThat(user).isNotNull();
+            return VerifiedEmail.findVerifiedByUser(user);
+        });
+
+        assertThat(emails).anyMatch(ve -> "google@example.com".equals(ve.email) && ve.verified);
     }
 
     @Test

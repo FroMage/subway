@@ -9,6 +9,9 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import jakarta.transaction.Transactional;
 import jakarta.ws.rs.Consumes;
@@ -29,7 +32,9 @@ import model.StagingFile;
 import model.StagingRepository;
 import model.StagingRepository.StagingStatus;
 import model.User;
+import model.VerifiedEmail;
 import util.MavenMetadataExtractor;
+import util.PgpVerifier;
 
 import io.smallrye.common.annotation.Blocking;
 
@@ -74,10 +79,33 @@ public class UploadResource {
         if (repo == null) {
             User user = routingContext.get("authenticatedUser");
 
-            if (GpgKey.findByUser(user).isEmpty()) {
+            List<GpgKey> userKeys = GpgKey.findByUser(user);
+            if (userKeys.isEmpty()) {
                 throw new jakarta.ws.rs.WebApplicationException(
-                        "No GPG keys registered. Upload your public key at Account > Security before publishing.",
-                        jakarta.ws.rs.core.Response.Status.BAD_REQUEST);
+                        jakarta.ws.rs.core.Response.status(jakarta.ws.rs.core.Response.Status.BAD_REQUEST)
+                                .entity("No GPG keys registered. Upload your public key at Account > Security before publishing.")
+                                .build());
+            }
+
+            Set<String> verifiedEmails = VerifiedEmail.findVerifiedByUser(user).stream()
+                    .map(ve -> ve.email.toLowerCase())
+                    .collect(Collectors.toSet());
+            boolean hasVerifiedKey = userKeys.stream().anyMatch(k -> {
+                try {
+                    PgpVerifier.ParsedKey parsed = PgpVerifier.parsePublicKey(k.publicKeyArmored);
+                    return parsed.userIds().stream()
+                            .map(PgpVerifier::extractEmail)
+                            .filter(Objects::nonNull)
+                            .anyMatch(email -> verifiedEmails.contains(email.toLowerCase()));
+                } catch (Exception e) {
+                    return false;
+                }
+            });
+            if (!hasVerifiedKey) {
+                throw new jakarta.ws.rs.WebApplicationException(
+                        jakarta.ws.rs.core.Response.status(jakarta.ws.rs.core.Response.Status.BAD_REQUEST)
+                                .entity("No GPG keys with verified emails. Verify at least one email on your GPG key at Account > Security.")
+                                .build());
             }
             String ip = routingContext.get("originIp");
 

@@ -154,6 +154,7 @@ public class UploadsResource extends ControllerWithUser<User> {
                 .build();
     }
 
+    @Transactional
     @Path("/{id}/module/{moduleId}")
     public TemplateInstance moduleDetail(@RestPath long id, @RestPath long moduleId) {
         StagingRepository repo = StagingRepository.findById(id);

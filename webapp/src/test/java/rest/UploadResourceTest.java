@@ -7,11 +7,13 @@ import io.quarkus.subway.client.SubwayClient;
 import io.quarkus.subway.client.UnauthorizedException;
 import io.quarkus.subway.client.UploadEntry;
 import io.quarkus.subway.client.UploadResult;
+import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 import model.GpgKey;
 import model.User;
+import model.VerifiedEmail;
 
 import org.bouncycastle.bcpg.ArmoredOutputStream;
 import org.bouncycastle.bcpg.HashAlgorithmTags;
@@ -70,6 +72,9 @@ class UploadResourceTest {
     private String testToken;
     private PGPPrivateKey testPrivateKey;
     private PGPPublicKey testPublicKey;
+    private String testArmoredKey;
+    private String testFingerprint;
+    private String testKeyId;
 
     @BeforeAll
     @Transactional
@@ -101,20 +106,31 @@ class UploadResourceTest {
         testPrivateKey = secretKey.extractPrivateKey(
                 new JcePBESecretKeyDecryptorBuilder().build(new char[0]));
 
+        PGPPublicKey pubKeyWithUid = secretKey.getPublicKey();
         ByteArrayOutputStream armoredOut = new ByteArrayOutputStream();
         try (ArmoredOutputStream aos = new ArmoredOutputStream(armoredOut)) {
-            new PGPPublicKeyRing(List.of(testPublicKey)).encode(aos);
+            new PGPPublicKeyRing(List.of(pubKeyWithUid)).encode(aos);
         }
-        String armoredKey = armoredOut.toString(StandardCharsets.UTF_8);
+        testArmoredKey = armoredOut.toString(StandardCharsets.UTF_8);
+        testFingerprint = org.bouncycastle.util.encoders.Hex.toHexString(
+                testPublicKey.getFingerprint()).toUpperCase();
+        testKeyId = String.format("%016X", testPublicKey.getKeyID());
 
         GpgKey gpgKey = new GpgKey();
         gpgKey.user = user;
-        gpgKey.fingerprint = org.bouncycastle.util.encoders.Hex.toHexString(
-                testPublicKey.getFingerprint()).toUpperCase();
-        gpgKey.keyId = String.format("%016X", testPublicKey.getKeyID());
-        gpgKey.publicKeyArmored = armoredKey;
+        gpgKey.fingerprint = testFingerprint;
+        gpgKey.keyId = testKeyId;
+        gpgKey.publicKeyArmored = testArmoredKey;
         gpgKey.createdAt = LocalDateTime.now();
         gpgKey.persist();
+
+        VerifiedEmail ve = new VerifiedEmail();
+        ve.user = user;
+        ve.email = "test@example.com";
+        ve.verified = true;
+        ve.verifiedAt = LocalDateTime.now();
+        ve.createdAt = LocalDateTime.now();
+        ve.persist();
     }
 
     @AfterAll
@@ -401,6 +417,35 @@ class UploadResourceTest {
             client.send(request, HttpResponse.BodyHandlers.ofString());
         } catch (IOException e) {
             // Expected if server closes connection
+        }
+    }
+
+    @Test
+    void negotiateRejectsWhenNoVerifiedEmail() throws Exception {
+        String noVerifiedToken = QuarkusTransaction.requiringNew().call(() -> {
+            User user2 = new User();
+            user2.tenantId = "test";
+            user2.authId = "no-verified-email-user";
+            user2.email = "noverify@example.com";
+            user2.name = "No Verify User";
+            user2.createdAt = LocalDateTime.now();
+            user2.lastLoginAt = LocalDateTime.now();
+            user2.persist();
+
+            GpgKey key = new GpgKey();
+            key.user = user2;
+            key.fingerprint = testFingerprint;
+            key.keyId = testKeyId;
+            key.publicKeyArmored = testArmoredKey;
+            key.createdAt = LocalDateTime.now();
+            key.persist();
+
+            return authService.createToken(user2, "no-verify-token");
+        });
+
+        try (SubwayClient noVerifyClient = new SubwayClient("localhost:" + testPort, noVerifiedToken)) {
+            assertThatThrownBy(() -> noVerifyClient.negotiate("no-verified-email", List.of()))
+                    .hasMessageContaining("verified email");
         }
     }
 

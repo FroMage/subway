@@ -12,6 +12,7 @@ import io.quarkiverse.renarde.oidc.RenardeOidcSecurity;
 import io.quarkiverse.renarde.router.Router;
 import io.quarkiverse.renarde.util.RedirectException;
 import model.User;
+import model.VerifiedEmail;
 import rest.ProtectedResource;
 
 @ApplicationScoped
@@ -36,6 +37,14 @@ public class OidcHandler implements RenardeOidcHandler {
             user.createdAt = LocalDateTime.now();
             user.lastLoginAt = LocalDateTime.now();
             user.persist();
+
+            VerifiedEmail ve = new VerifiedEmail();
+            ve.user = user;
+            ve.email = user.email;
+            ve.verified = true;
+            ve.verifiedAt = LocalDateTime.now();
+            ve.createdAt = LocalDateTime.now();
+            ve.persist();
         } else {
             user.lastLoginAt = LocalDateTime.now();
         }

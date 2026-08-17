@@ -149,7 +149,7 @@ public class PgpVerifier {
         }
     }
 
-    public static boolean isKeyOnKeyserver(String fingerprint) {
+    public static String fetchKeyFromKeyserver(String fingerprint) {
         HttpClient client = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
                 .followRedirects(HttpClient.Redirect.NORMAL)
@@ -165,13 +165,29 @@ public class PgpVerifier {
                         HttpResponse.BodyHandlers.ofString());
                 if (response.statusCode() == 200
                         && response.body().contains("BEGIN PGP PUBLIC KEY BLOCK")) {
-                    return true;
+                    return response.body().strip();
                 }
             } catch (IOException | InterruptedException e) {
-                log.debugf("Keyserver lookup failed for %s at %s: %s",
+                log.debugf("Keyserver fetch failed for %s at %s: %s",
                         fingerprint, baseUrl, e.getMessage());
             }
         }
-        return false;
+        return null;
+    }
+
+    public static boolean isKeyOnKeyserver(String fingerprint) {
+        return fetchKeyFromKeyserver(fingerprint) != null;
+    }
+
+    public static String extractEmail(String userId) {
+        int start = userId.indexOf('<');
+        int end = userId.indexOf('>');
+        if (start >= 0 && end > start) {
+            return userId.substring(start + 1, end).trim();
+        }
+        if (userId.contains("@")) {
+            return userId.trim();
+        }
+        return null;
     }
 }

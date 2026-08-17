@@ -17,8 +17,10 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.transaction.Transactional;
@@ -31,6 +33,7 @@ import model.GpgKey;
 import model.ModuleMetadata;
 import model.StagingFile;
 import model.StagingRepository;
+import model.VerifiedEmail;
 
 import org.apache.maven.model.Dependency;
 import org.apache.maven.model.Developer;
@@ -279,7 +282,30 @@ public class MavenMetadataExtractor {
             errors.add("No GPG keys registered — upload your public key in Account > Security");
             return;
         }
-        List<String> armoredKeys = userKeys.stream().map(k -> k.publicKeyArmored).toList();
+
+        Set<String> verifiedEmails = VerifiedEmail.findVerifiedByUser(repo.user).stream()
+                .map(ve -> ve.email.toLowerCase())
+                .collect(Collectors.toSet());
+
+        List<String> armoredKeys = userKeys.stream()
+                .filter(k -> {
+                    try {
+                        PgpVerifier.ParsedKey parsed = PgpVerifier.parsePublicKey(k.publicKeyArmored);
+                        return parsed.userIds().stream()
+                                .map(PgpVerifier::extractEmail)
+                                .filter(Objects::nonNull)
+                                .anyMatch(email -> verifiedEmails.contains(email.toLowerCase()));
+                    } catch (Exception e) {
+                        return false;
+                    }
+                })
+                .map(k -> k.publicKeyArmored)
+                .toList();
+
+        if (armoredKeys.isEmpty()) {
+            errors.add("No GPG keys with verified emails — verify at least one email on your GPG key in Account > Security");
+            return;
+        }
 
         int total = artifactFiles.size();
         int current = 0;

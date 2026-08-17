@@ -92,6 +92,74 @@
 
 <div class="card mb-4">
     <div class="card-header">
+        <h5 class="mb-0">Verified Email Addresses</h5>
+    </div>
+    <div class="card-body">
+        <p class="text-muted">Verified emails prove ownership of your GPG key identities. At least one email on your GPG key must be verified before you can publish artifacts.</p>
+
+        {#if flash:emailError}
+        <div class="alert alert-danger">{flash:emailError}</div>
+        {/if}
+        {#if flash:emailSuccess}
+        <div class="alert alert-success">{flash:emailSuccess}</div>
+        {/if}
+
+        <form method="post" action="{uri:AccountResource.addEmail(null)}" class="row g-2 mb-4" id="addEmailForm">
+            {#authenticityToken /}
+            <div class="col-auto">
+                <input type="email" class="form-control" name="email" placeholder="you@example.com" required id="emailInput">
+            </div>
+            <div class="col-auto">
+                <button type="submit" class="btn btn-primary">Verify Email</button>
+            </div>
+        </form>
+
+        {#if emails.isEmpty}
+        <p class="text-muted">No email addresses registered.</p>
+        {#else}
+        <table class="table" id="emailTable">
+            <thead>
+                <tr>
+                    <th>Email</th>
+                    <th>Status</th>
+                    <th>Added</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {#for email in emails}
+                <tr>
+                    <td>{email.email}</td>
+                    <td>
+                        {#if email.verified}
+                            <span class="badge bg-success">Verified</span>
+                        {#else}
+                            <span class="badge bg-warning text-dark">Pending</span>
+                            <form method="post" action="{uri:AccountResource.resendVerification(0)}" style="display:inline" class="ms-1">
+                                {#authenticityToken /}
+                                <input type="hidden" name="emailId" value="{email.id}">
+                                <button type="submit" class="btn btn-sm btn-outline-primary">Resend</button>
+                            </form>
+                        {/if}
+                    </td>
+                    <td>{email.createdAt.format()}</td>
+                    <td>
+                        <form method="post" action="{uri:AccountResource.deleteEmail(0)}" style="display:inline">
+                            {#authenticityToken /}
+                            <input type="hidden" name="emailId" value="{email.id}">
+                            <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                        </form>
+                    </td>
+                </tr>
+                {/for}
+            </tbody>
+        </table>
+        {/if}
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header">
         <h5 class="mb-0">GPG Keys</h5>
     </div>
     <div class="card-body">
@@ -104,13 +172,15 @@
         <div class="alert alert-success">{flash:gpgSuccess}</div>
         {/if}
 
-        <form method="post" action="{uri:AccountResource.addGpgKey(null)}" class="mb-4">
+        <form method="post" action="{uri:AccountResource.addGpgKey(null)}" class="row g-2 mb-4">
             {#authenticityToken /}
-            <div class="mb-2">
-                <textarea class="form-control font-monospace" name="publicKey" rows="6"
-                          placeholder="-----BEGIN PGP PUBLIC KEY BLOCK-----&#10;...&#10;-----END PGP PUBLIC KEY BLOCK-----" required></textarea>
+            <div class="col-auto flex-grow-1">
+                <input type="text" class="form-control font-monospace" name="fingerprint"
+                       placeholder="e.g. 3AA5C34371567BD2F082C4120048E8A7A3A4F832" required>
             </div>
-            <button type="submit" class="btn btn-primary">Add GPG Key</button>
+            <div class="col-auto">
+                <button type="submit" class="btn btn-primary">Add GPG Key</button>
+            </div>
         </form>
 
         <div class="card bg-light mb-4">
@@ -139,13 +209,7 @@
                         </div>
                         For <code>keys.openpgp.org</code>, you may also need to verify your email at <a href="https://keys.openpgp.org/upload" target="_blank">keys.openpgp.org/upload</a>.
                     </li>
-                    <li>Export your public key and paste it above:
-                        <div class="d-flex align-items-start gap-2 mt-1 mb-1">
-                            <pre class="bg-dark text-light p-2 rounded flex-grow-1 mb-0"><code>gpg --armor --export YOUR_FINGERPRINT</code></pre>
-                            <button type="button" class="btn btn-sm btn-outline-secondary mt-1"
-                                    onclick="navigator.clipboard.writeText('gpg --armor --export YOUR_FINGERPRINT').then(() => { const b = this; b.textContent = 'Copied!'; setTimeout(() => b.textContent = 'Copy', 2000); })">Copy</button>
-                        </div>
-                    </li>
+                    <li>Enter the 40-character fingerprint above. Subway will fetch your key from the keyserver automatically.</li>
                     <li>Configure Maven to sign artifacts — see <a href="{uri:DocsResource.validation()}">Validation Requirements</a> for full plugin configuration.</li>
                 </ol>
                 <p class="text-muted mb-0">Subway checks <code>keys.openpgp.org</code> and <code>keyserver.ubuntu.com</code> when you register a key. If your key was published to a different server, make sure it has propagated to one of these.</p>
@@ -171,7 +235,29 @@
                 <tr>
                     <td><code>{key.fingerprint}</code></td>
                     <td>{key.type}</td>
-                    <td>{#for uid in key.userIds}{uid}{#if !uid_isLast}<br>{/if}{/for}</td>
+                    <td>
+                        {#for es in key.emailStatuses}
+                            <div class="mb-1">
+                                {es.userId}
+                                {#if es.email}
+                                    {#if es.verified}
+                                        <span class="badge bg-success">verified</span>
+                                    {#else if es.pendingEmailId}
+                                        <span class="badge bg-warning text-dark">pending</span>
+                                        <form method="post" action="{uri:AccountResource.resendVerification(0)}" style="display:inline" class="ms-1">
+                                            {#authenticityToken /}
+                                            <input type="hidden" name="emailId" value="{es.pendingEmailId}">
+                                            <button type="submit" class="btn btn-sm btn-outline-primary py-0 px-1" style="font-size: 0.75rem;">resend</button>
+                                        </form>
+                                    {#else}
+                                        <span class="badge bg-danger">unverified</span>
+                                        <button type="button" class="btn btn-sm btn-outline-primary py-0 px-1" style="font-size: 0.75rem;"
+                                                onclick="document.getElementById('emailInput').value='{es.email}'; document.getElementById('addEmailForm').scrollIntoView(); document.getElementById('emailInput').focus();">verify</button>
+                                    {/if}
+                                {/if}
+                            </div>
+                        {/for}
+                    </td>
                     <td>{#if key.keyCreatedAt}{key.keyCreatedAt.format()}{#else}—{/if}</td>
                     <td>{#if key.expiresAt}{key.expiresAt.format()}{#else}Never{/if}</td>
                     <td>

@@ -4,6 +4,9 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
 
 import io.quarkiverse.renarde.security.ControllerWithUser;
 import io.quarkus.qute.CheckedTemplate;
@@ -11,17 +14,23 @@ import io.quarkus.qute.TemplateInstance;
 import io.quarkus.security.Authenticated;
 
 import jakarta.inject.Inject;
+import jakarta.transaction.Transactional;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.core.Context;
+import jakarta.ws.rs.core.UriInfo;
 
 import model.GpgKey;
 import model.PATAccessLog;
 import model.PersonalAccessToken;
 import model.User;
+import model.VerifiedEmail;
 
 import org.jboss.logging.Logger;
 import org.jboss.resteasy.reactive.RestForm;
 
+import util.EmailService;
 import util.PATAuthService;
 import util.PgpVerifier;
 
@@ -34,7 +43,11 @@ public class AccountResource extends ControllerWithUser<User> {
     public record PatView(long id, String name, LocalDateTime createdAt, LocalDateTime lastUsedAt, String lastUsedIp) {
     }
 
-    public record GpgKeyView(long id, String fingerprint, String keyId, List<String> userIds,
+    public record GpgKeyEmailStatus(String userId, String email, boolean verified, Long pendingEmailId) {
+    }
+
+    public record GpgKeyView(long id, String fingerprint, String keyId,
+            List<GpgKeyEmailStatus> emailStatuses,
             String algorithm, int bitStrength, LocalDateTime keyCreatedAt, LocalDateTime expiresAt,
             LocalDateTime addedAt) {
 
@@ -46,18 +59,28 @@ public class AccountResource extends ControllerWithUser<User> {
         }
     }
 
+    public record VerifiedEmailView(long id, String email, boolean verified,
+            LocalDateTime createdAt, LocalDateTime verifiedAt) {
+    }
+
     @Inject
     PATAuthService authService;
+
+    @Inject
+    EmailService emailService;
+
+    @Context
+    UriInfo uriInfo;
 
     @CheckedTemplate
     static class Templates {
         public static native TemplateInstance security(User user, List<PatView> tokens, String newToken,
-                List<GpgKeyView> gpgKeys);
+                List<GpgKeyView> gpgKeys, List<VerifiedEmailView> emails);
     }
 
     @Path("/security")
     public TemplateInstance security() {
-        return Templates.security(getUser(), buildPatViews(), null, buildGpgKeyViews());
+        return Templates.security(getUser(), buildPatViews(), null, buildGpgKeyViews(), buildEmailViews());
     }
 
     @POST
@@ -80,45 +103,52 @@ public class AccountResource extends ControllerWithUser<User> {
 
     @POST
     @Path("/security/add-gpg-key")
-    public void addGpgKey(@RestForm String publicKey) {
-        String trimmed = publicKey.strip();
+    public void addGpgKey(@RestForm String fingerprint) {
+        String trimmed = fingerprint.strip().toUpperCase().replaceAll("\\s+", "");
         if (trimmed.isEmpty()) {
-            flash("gpgError", "Public key is required");
+            flash("gpgError", "Fingerprint is required");
+            security();
+            return;
+        }
+
+        if (!trimmed.matches("[0-9A-F]{40,64}")) {
+            flash("gpgError", "Invalid fingerprint format. Expected 40 hex characters.");
+            security();
+            return;
+        }
+
+        GpgKey existing = GpgKey.findByUserAndFingerprint(getUser(), trimmed);
+        if (existing != null) {
+            flash("gpgError", "This key is already registered (fingerprint: " + trimmed + ")");
             security();
             return;
         }
 
         try {
-            PgpVerifier.ParsedKey parsed = PgpVerifier.parsePublicKey(trimmed);
-
-            GpgKey existing = GpgKey.findByUserAndFingerprint(getUser(), parsed.fingerprint());
-            if (existing != null) {
-                flash("gpgError", "This key is already registered (fingerprint: " + parsed.fingerprint() + ")");
+            String armoredKey = PgpVerifier.fetchKeyFromKeyserver(trimmed);
+            if (armoredKey == null) {
+                flash("gpgError", "Key not found on any public keyserver. "
+                        + "You must publish your key before registering it here.");
                 security();
                 return;
             }
 
-            if (!PgpVerifier.isKeyOnKeyserver(parsed.fingerprint())) {
-                flash("gpgError", "This key was not found on any public keyserver. "
-                        + "You must publish your key before registering it here. "
-                        + "See the instructions below for how to upload your key.");
-                security();
-                return;
-            }
+            PgpVerifier.ParsedKey parsed = PgpVerifier.parsePublicKey(armoredKey);
 
             GpgKey gpgKey = new GpgKey();
             gpgKey.user = getUser();
             gpgKey.fingerprint = parsed.fingerprint();
             gpgKey.keyId = parsed.keyId();
-            gpgKey.publicKeyArmored = trimmed;
+            gpgKey.publicKeyArmored = armoredKey;
             gpgKey.createdAt = LocalDateTime.now();
             gpgKey.persist();
 
             flash("gpgSuccess", "GPG key added: " + parsed.fingerprint());
             log.infof("GPG key added for user %s: %s", getUser().email, parsed.fingerprint());
         } catch (Exception e) {
-            flash("gpgError", "Invalid PGP public key: " + e.getMessage());
-            log.warnf("Failed to parse GPG key for user %s: %s", getUser().email, e.getMessage());
+            flash("gpgError", "Failed to process key: " + e.getMessage());
+            log.warnf("Failed to add GPG key for user %s with fingerprint %s: %s",
+                    getUser().email, trimmed, e.getMessage());
         }
         security();
     }
@@ -131,6 +161,103 @@ public class AccountResource extends ControllerWithUser<User> {
             gpgKey.delete();
         }
         security();
+    }
+
+    @POST
+    @Path("/security/add-email")
+    public void addEmail(@RestForm String email) {
+        String trimmed = email.strip().toLowerCase();
+        if (trimmed.isEmpty()) {
+            flash("emailError", "Email address is required");
+            security();
+            return;
+        }
+
+        VerifiedEmail existing = VerifiedEmail.findByUserAndEmail(getUser(), trimmed);
+        if (existing != null) {
+            if (existing.verified) {
+                flash("emailError", "This email is already verified");
+            } else {
+                flash("emailError", "This email is already pending verification");
+            }
+            security();
+            return;
+        }
+
+        VerifiedEmail ve = new VerifiedEmail();
+        ve.user = getUser();
+        ve.email = trimmed;
+        ve.verified = false;
+        ve.verificationToken = UUID.randomUUID().toString();
+        ve.tokenCreatedAt = LocalDateTime.now();
+        ve.createdAt = LocalDateTime.now();
+        ve.persist();
+
+        sendVerificationEmail(ve);
+
+        flash("emailSuccess", "Verification email sent to " + trimmed);
+        security();
+    }
+
+    @Transactional
+    @Path("/security/verify-email")
+    public TemplateInstance verifyEmail(@QueryParam("token") String token) {
+        if (token == null || token.isEmpty()) {
+            flash("emailError", "Invalid verification link");
+            return security();
+        }
+
+        VerifiedEmail ve = VerifiedEmail.findByToken(token);
+        if (ve == null) {
+            flash("emailError", "Invalid or expired verification link");
+            return security();
+        }
+        if (!ve.user.id.equals(getUser().id)) {
+            flash("emailError", "This verification link belongs to a different account");
+            return security();
+        }
+        if (ve.verified) {
+            flash("emailSuccess", ve.email + " is already verified");
+            return security();
+        }
+
+        ve.verified = true;
+        ve.verifiedAt = LocalDateTime.now();
+        ve.verificationToken = null;
+
+        flash("emailSuccess", ve.email + " has been verified!");
+        return security();
+    }
+
+    @POST
+    @Path("/security/resend-verification")
+    public void resendVerification(@RestForm long emailId) {
+        VerifiedEmail ve = VerifiedEmail.findById(emailId);
+        if (ve != null && ve.user.id.equals(getUser().id) && !ve.verified) {
+            ve.verificationToken = UUID.randomUUID().toString();
+            ve.tokenCreatedAt = LocalDateTime.now();
+
+            sendVerificationEmail(ve);
+
+            flash("emailSuccess", "Verification email resent to " + ve.email);
+        }
+        security();
+    }
+
+    @POST
+    @Path("/security/delete-email")
+    public void deleteEmail(@RestForm long emailId) {
+        VerifiedEmail ve = VerifiedEmail.findById(emailId);
+        if (ve != null && ve.user.id.equals(getUser().id)) {
+            ve.delete();
+        }
+        security();
+    }
+
+    private void sendVerificationEmail(VerifiedEmail ve) {
+        String verifyUrl = uriInfo.getBaseUri() + "account/security/verify-email?token="
+                + ve.verificationToken;
+        emailService.sendVerificationEmail(ve.email, getUser().name, verifyUrl);
     }
 
     private List<PatView> buildPatViews() {
@@ -150,27 +277,48 @@ public class AccountResource extends ControllerWithUser<User> {
 
     private List<GpgKeyView> buildGpgKeyViews() {
         List<GpgKey> keys = GpgKey.findByUser(getUser());
+        List<VerifiedEmail> allEmails = VerifiedEmail.findByUser(getUser());
+        Map<String, VerifiedEmail> emailMap = allEmails.stream()
+                .collect(Collectors.toMap(ve -> ve.email.toLowerCase(), ve -> ve, (a, b) -> a));
+
         List<GpgKeyView> views = new ArrayList<>();
         for (GpgKey key : keys) {
-            List<String> userIds = List.of();
+            List<GpgKeyEmailStatus> emailStatuses = new ArrayList<>();
             String algorithm = "Unknown";
             int bitStrength = 0;
             LocalDateTime keyCreatedAt = null;
             LocalDateTime expiresAt = null;
             try {
                 PgpVerifier.ParsedKey parsed = PgpVerifier.parsePublicKey(key.publicKeyArmored);
-                userIds = parsed.userIds();
                 algorithm = parsed.algorithm();
                 bitStrength = parsed.bitStrength();
                 keyCreatedAt = LocalDateTime.ofInstant(parsed.createdAt(), ZoneId.systemDefault());
                 if (parsed.expiresAt() != null) {
                     expiresAt = LocalDateTime.ofInstant(parsed.expiresAt(), ZoneId.systemDefault());
                 }
+                for (String uid : parsed.userIds()) {
+                    String email = PgpVerifier.extractEmail(uid);
+                    if (email != null) {
+                        VerifiedEmail ve = emailMap.get(email.toLowerCase());
+                        boolean verified = ve != null && ve.verified;
+                        Long pendingId = (ve != null && !ve.verified) ? ve.id : null;
+                        emailStatuses.add(new GpgKeyEmailStatus(uid, email, verified, pendingId));
+                    } else {
+                        emailStatuses.add(new GpgKeyEmailStatus(uid, null, false, null));
+                    }
+                }
             } catch (Exception ignored) {
             }
-            views.add(new GpgKeyView(key.id, key.fingerprint, key.keyId, userIds,
+            views.add(new GpgKeyView(key.id, key.fingerprint, key.keyId, emailStatuses,
                     algorithm, bitStrength, keyCreatedAt, expiresAt, key.createdAt));
         }
         return views;
+    }
+
+    private List<VerifiedEmailView> buildEmailViews() {
+        List<VerifiedEmail> emails = VerifiedEmail.findByUser(getUser());
+        return emails.stream()
+                .map(e -> new VerifiedEmailView(e.id, e.email, e.verified, e.createdAt, e.verifiedAt))
+                .toList();
     }
 }
