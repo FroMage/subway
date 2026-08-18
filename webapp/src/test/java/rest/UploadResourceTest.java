@@ -12,6 +12,7 @@ import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 import model.GpgKey;
+import model.Namespace;
 import model.User;
 import model.VerifiedEmail;
 
@@ -131,6 +132,15 @@ class UploadResourceTest {
         ve.verifiedAt = LocalDateTime.now();
         ve.createdAt = LocalDateTime.now();
         ve.persist();
+
+        Namespace ns = new Namespace();
+        ns.user = user;
+        ns.groupId = "io.quarkus.test";
+        ns.domain = "test.quarkus.io";
+        ns.verified = true;
+        ns.verifiedAt = LocalDateTime.now();
+        ns.createdAt = LocalDateTime.now();
+        ns.persist();
     }
 
     @AfterAll
@@ -486,6 +496,24 @@ class UploadResourceTest {
         CommitResult commit = subwayClient.commit(releaseId);
         assertThat(commit.success()).isFalse();
         assertThat(commit.errors()).anyMatch(e -> e.contains("Missing GPG signature"));
+    }
+
+    @Test
+    void commitFailsWhenNamespaceNotVerified() throws Exception {
+        String releaseId = "rest-test-bad-namespace";
+        byte[] pomContent = validPom("com.unauthorized", "sneaky-lib", "1.0", "pom");
+        String pomPath = "com/unauthorized/sneaky-lib/1.0/sneaky-lib-1.0.pom";
+
+        List<ManifestEntry> manifest = new ArrayList<>();
+        List<UploadEntry> uploads = new ArrayList<>();
+        addSigned(pomPath, pomContent, manifest, uploads);
+
+        subwayClient.negotiate(releaseId, manifest);
+        subwayClient.upload(releaseId, uploads);
+
+        CommitResult commit = subwayClient.commit(releaseId);
+        assertThat(commit.success()).isFalse();
+        assertThat(commit.errors()).anyMatch(e -> e.contains("not a verified namespace"));
     }
 
     @Test

@@ -31,8 +31,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import model.CentralArtifactCache;
 import model.GpgKey;
 import model.ModuleMetadata;
+import model.Namespace;
 import model.StagingFile;
 import model.StagingRepository;
+import model.User;
 import model.VerifiedEmail;
 
 import org.apache.maven.model.Dependency;
@@ -170,6 +172,7 @@ public class MavenMetadataExtractor {
             }
         }
 
+        validateNamespaceOwnership(repo.user, effectiveModels, errors);
         validateFileOwnership(pomCache, allStagingPaths, errors);
         validateRequiredArtifacts(effectiveModels, allStagingPaths, errors);
         validateSignatures(repo, files, allStagingPaths, progress, errors);
@@ -221,6 +224,21 @@ public class MavenMetadataExtractor {
         }
 
         return false;
+    }
+
+    private static void validateNamespaceOwnership(User user, List<Model> models,
+            List<String> errors) {
+        for (Model model : models) {
+            String groupId = model.getGroupId();
+            if (groupId == null) {
+                continue;
+            }
+            if (!Namespace.isGroupIdAllowed(user, groupId)) {
+                String gav = groupId + ":" + model.getArtifactId() + ":" + model.getVersion();
+                errors.add(gav + " uses group ID '" + groupId
+                        + "' which is not a verified namespace on your account");
+            }
+        }
     }
 
     private static void validateFileOwnership(Map<String, byte[]> pomCache, Set<String> allPaths,

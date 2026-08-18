@@ -160,6 +160,93 @@
 
 <div class="card mb-4">
     <div class="card-header">
+        <h5 class="mb-0">Namespaces</h5>
+    </div>
+    <div class="card-body">
+        <p class="text-muted">Namespaces control which group IDs you can publish to. Claim a namespace by verifying DNS ownership of the corresponding domain.</p>
+
+        {#if flash:nsError}
+        <div class="alert alert-danger">{flash:nsError}</div>
+        {/if}
+        {#if flash:nsSuccess}
+        <div class="alert alert-success">{flash:nsSuccess}</div>
+        {/if}
+
+        <form method="post" action="{uri:AccountResource.claimNamespace(null)}" class="row g-2 mb-4">
+            {#authenticityToken /}
+            <div class="col-auto flex-grow-1">
+                <input type="text" class="form-control" name="groupId"
+                       placeholder="e.g. io.quarkus or com.example" required>
+            </div>
+            <div class="col-auto">
+                <button type="submit" class="btn btn-primary">Claim Namespace</button>
+            </div>
+        </form>
+
+        {#if namespaces.isEmpty}
+        <p class="text-muted">No namespaces claimed.</p>
+        {#else}
+        <table class="table" id="namespaceTable">
+            <thead>
+                <tr>
+                    <th>Group ID</th>
+                    <th>Domain</th>
+                    <th>Status</th>
+                    <th>Claimed</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {#for ns in namespaces}
+                <tr>
+                    <td><code>{ns.groupId}</code></td>
+                    <td><code>{ns.domain}</code></td>
+                    <td>
+                        {#if ns.verified}
+                            <span class="badge bg-success">Verified</span>
+                        {#else}
+                            <span class="badge bg-warning text-dark">Pending</span>
+                            <form method="post" action="{uri:AccountResource.verifyNamespace(0)}" style="display:inline" class="ms-1">
+                                {#authenticityToken /}
+                                <input type="hidden" name="namespaceId" value="{ns.id}">
+                                <button type="submit" class="btn btn-sm btn-outline-primary">Check DNS</button>
+                            </form>
+                        {/if}
+                    </td>
+                    <td>{ns.createdAt.format()}</td>
+                    <td>
+                        <form method="post" action="{uri:AccountResource.deleteNamespace(0)}" style="display:inline">
+                            {#authenticityToken /}
+                            <input type="hidden" name="namespaceId" value="{ns.id}">
+                            <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                        </form>
+                    </td>
+                </tr>
+                {#if !ns.verified}
+                <tr>
+                    <td colspan="5" class="border-0 pt-0">
+                        <div class="card bg-light">
+                            <div class="card-body py-2">
+                                <small>Add this DNS TXT record to <code>{ns.domain}</code>:</small>
+                                <div class="d-flex align-items-center gap-2 mt-1">
+                                    <code id="txtRecord-{ns.id}">subway-verification={ns.verificationToken}</code>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary"
+                                            onclick="navigator.clipboard.writeText(document.getElementById('txtRecord-{ns.id}').textContent).then(() => { const b = this; b.textContent = 'Copied!'; setTimeout(() => b.textContent = 'Copy', 2000); })">Copy</button>
+                                </div>
+                            </div>
+                        </div>
+                    </td>
+                </tr>
+                {/if}
+                {/for}
+            </tbody>
+        </table>
+        {/if}
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header">
         <h5 class="mb-0">GPG Keys</h5>
     </div>
     <div class="card-body">

@@ -22,6 +22,7 @@ import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.UriInfo;
 
 import model.GpgKey;
+import model.Namespace;
 import model.PATAccessLog;
 import model.PersonalAccessToken;
 import model.User;
@@ -30,6 +31,7 @@ import model.VerifiedEmail;
 import org.jboss.logging.Logger;
 import org.jboss.resteasy.reactive.RestForm;
 
+import util.DnsVerifier;
 import util.EmailService;
 import util.PATAuthService;
 import util.PgpVerifier;
@@ -63,8 +65,15 @@ public class AccountResource extends ControllerWithUser<User> {
             LocalDateTime createdAt, LocalDateTime verifiedAt) {
     }
 
+    public record NamespaceView(long id, String groupId, String domain, boolean verified,
+            String verificationToken, LocalDateTime createdAt, LocalDateTime verifiedAt) {
+    }
+
     @Inject
     PATAuthService authService;
+
+    @Inject
+    DnsVerifier dnsVerifier;
 
     @Inject
     EmailService emailService;
@@ -75,12 +84,13 @@ public class AccountResource extends ControllerWithUser<User> {
     @CheckedTemplate
     static class Templates {
         public static native TemplateInstance security(User user, List<PatView> tokens, String newToken,
-                List<GpgKeyView> gpgKeys, List<VerifiedEmailView> emails);
+                List<GpgKeyView> gpgKeys, List<VerifiedEmailView> emails, List<NamespaceView> namespaces);
     }
 
     @Path("/security")
     public TemplateInstance security() {
-        return Templates.security(getUser(), buildPatViews(), null, buildGpgKeyViews(), buildEmailViews());
+        return Templates.security(getUser(), buildPatViews(), null, buildGpgKeyViews(),
+                buildEmailViews(), buildNamespaceViews());
     }
 
     @POST
@@ -254,6 +264,83 @@ public class AccountResource extends ControllerWithUser<User> {
         security();
     }
 
+    @POST
+    @Path("/security/claim-namespace")
+    public void claimNamespace(@RestForm String groupId) {
+        String trimmed = groupId.strip().toLowerCase();
+        if (trimmed.isEmpty()) {
+            flash("nsError", "Group ID is required");
+            security();
+            return;
+        }
+
+        if (!trimmed.matches("[a-z][a-z0-9]*(\\.[a-z][a-z0-9]*)+")) {
+            flash("nsError", "Invalid group ID. Use reverse-domain notation with at least two segments (e.g. io.quarkus).");
+            security();
+            return;
+        }
+
+        Namespace existing = Namespace.findByGroupId(trimmed);
+        if (existing != null) {
+            if (existing.user.id.equals(getUser().id)) {
+                flash("nsError", "You have already claimed this namespace");
+            } else {
+                flash("nsError", "This namespace is already claimed by another user");
+            }
+            security();
+            return;
+        }
+
+        Namespace ns = new Namespace();
+        ns.user = getUser();
+        ns.groupId = trimmed;
+        ns.domain = Namespace.groupIdToDomain(trimmed);
+        ns.verified = false;
+        ns.verificationToken = UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        ns.createdAt = LocalDateTime.now();
+        ns.persist();
+
+        flash("nsSuccess", "Namespace claimed. Add a DNS TXT record to verify ownership.");
+        log.infof("Namespace claimed by %s: %s (domain: %s)", getUser().email, trimmed, ns.domain);
+        security();
+    }
+
+    @POST
+    @Path("/security/verify-namespace")
+    public void verifyNamespace(@RestForm long namespaceId) {
+        Namespace ns = Namespace.findById(namespaceId);
+        if (ns == null || !ns.user.id.equals(getUser().id)) {
+            security();
+            return;
+        }
+        if (ns.verified) {
+            flash("nsSuccess", ns.groupId + " is already verified");
+            security();
+            return;
+        }
+
+        if (dnsVerifier.verifyTxtRecord(ns.domain, ns.verificationToken)) {
+            ns.verified = true;
+            ns.verifiedAt = LocalDateTime.now();
+            flash("nsSuccess", ns.groupId + " has been verified!");
+            log.infof("Namespace verified for %s: %s", getUser().email, ns.groupId);
+        } else {
+            flash("nsError", "DNS TXT record not found. Add a TXT record to " + ns.domain
+                    + " with value: subway-verification=" + ns.verificationToken);
+        }
+        security();
+    }
+
+    @POST
+    @Path("/security/delete-namespace")
+    public void deleteNamespace(@RestForm long namespaceId) {
+        Namespace ns = Namespace.findById(namespaceId);
+        if (ns != null && ns.user.id.equals(getUser().id)) {
+            ns.delete();
+        }
+        security();
+    }
+
     private void sendVerificationEmail(VerifiedEmail ve) {
         String verifyUrl = uriInfo.getBaseUri() + "account/security/verify-email?token="
                 + ve.verificationToken;
@@ -319,6 +406,14 @@ public class AccountResource extends ControllerWithUser<User> {
         List<VerifiedEmail> emails = VerifiedEmail.findByUser(getUser());
         return emails.stream()
                 .map(e -> new VerifiedEmailView(e.id, e.email, e.verified, e.createdAt, e.verifiedAt))
+                .toList();
+    }
+
+    private List<NamespaceView> buildNamespaceViews() {
+        List<Namespace> namespaces = Namespace.findByUser(getUser());
+        return namespaces.stream()
+                .map(ns -> new NamespaceView(ns.id, ns.groupId, ns.domain, ns.verified,
+                        ns.verificationToken, ns.createdAt, ns.verifiedAt))
                 .toList();
     }
 }
