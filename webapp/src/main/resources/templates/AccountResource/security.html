@@ -163,7 +163,7 @@
         <h5 class="mb-0">GPG Keys</h5>
     </div>
     <div class="card-body">
-        <p class="text-muted">GPG keys are used to verify artifact signatures during publishing. All artifacts must be signed, and signatures are verified against your registered keys. Your key must be published to a public keyserver before it can be registered here.</p>
+        <p class="text-muted">Subway verifies that uploaded artifacts were signed by a key you own. We do this by checking that at least one email on your GPG key is verified both on <code>keys.openpgp.org</code> (so we can fetch it) and here in Subway (so we can confirm you own it).</p>
 
         {#if flash:gpgError}
         <div class="alert alert-danger">{flash:gpgError}</div>
@@ -201,18 +201,14 @@
                                     onclick="navigator.clipboard.writeText('gpg --list-secret-keys --keyid-format long').then(() => { const b = this; b.textContent = 'Copied!'; setTimeout(() => b.textContent = 'Copy', 2000); })">Copy</button>
                         </div>
                     </li>
-                    <li>Publish your key to a keyserver:
-                        <div class="d-flex align-items-start gap-2 mt-1 mb-1">
-                            <pre class="bg-dark text-light p-2 rounded flex-grow-1 mb-0"><code>gpg --keyserver keys.openpgp.org --send-keys YOUR_FINGERPRINT</code></pre>
-                            <button type="button" class="btn btn-sm btn-outline-secondary mt-1"
-                                    onclick="navigator.clipboard.writeText('gpg --keyserver keys.openpgp.org --send-keys YOUR_FINGERPRINT').then(() => { const b = this; b.textContent = 'Copied!'; setTimeout(() => b.textContent = 'Copy', 2000); })">Copy</button>
-                        </div>
-                        For <code>keys.openpgp.org</code>, you may also need to verify your email at <a href="https://keys.openpgp.org/upload" target="_blank">keys.openpgp.org/upload</a>.
+                    <li>Upload your key via the <a href="https://keys.openpgp.org/upload" target="_blank">keys.openpgp.org upload form</a> and <strong>verify at least one email address</strong> when prompted.
+                        <p class="text-muted mt-1 mb-1"><strong>Important:</strong> Do not use <code>gpg --send-keys</code> — <code>keys.openpgp.org</code> strips email identities from keys uploaded via the command line. You must use the web upload form so that you can verify your email, which makes the identity visible on the key. Subway needs this to confirm you own the key.</p>
                     </li>
-                    <li>Enter the 40-character fingerprint above. Subway will fetch your key from the keyserver automatically.</li>
+                    <li>Enter the 40-character fingerprint above. Subway will fetch your key from <code>keys.openpgp.org</code> automatically.</li>
+                    <li>Verify the same email here in Subway (in the <em>Verified Email Addresses</em> section above, or click the <em>verify</em> button next to the email in the key listing below).</li>
                     <li>Configure Maven to sign artifacts — see <a href="{uri:DocsResource.validation()}">Validation Requirements</a> for full plugin configuration.</li>
                 </ol>
-                <p class="text-muted mb-0">Subway checks <code>keys.openpgp.org</code> and <code>keyserver.ubuntu.com</code> when you register a key. If your key was published to a different server, make sure it has propagated to one of these.</p>
+                <p class="text-muted mb-0">Subway requires that at least one email on your GPG key is verified in both places — on <code>keys.openpgp.org</code> (proving the key is yours) and here (proving you own the email). This links your signing key to your Subway account.</p>
             </div>
         </div>
 
@@ -251,8 +247,11 @@
                                         </form>
                                     {#else}
                                         <span class="badge bg-danger">unverified</span>
-                                        <button type="button" class="btn btn-sm btn-outline-primary py-0 px-1" style="font-size: 0.75rem;"
-                                                onclick="document.getElementById('emailInput').value='{es.email}'; document.getElementById('addEmailForm').scrollIntoView(); document.getElementById('emailInput').focus();">verify</button>
+                                        <form method="post" action="{uri:AccountResource.addEmail(null)}" style="display:inline" class="ms-1">
+                                            {#authenticityToken /}
+                                            <input type="hidden" name="email" value="{es.email}">
+                                            <button type="submit" class="btn btn-sm btn-outline-primary py-0 px-1" style="font-size: 0.75rem;">verify</button>
+                                        </form>
                                     {/if}
                                 {/if}
                             </div>
