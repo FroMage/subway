@@ -11,6 +11,7 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.Security;
+import java.util.Iterator;
 
 import org.bouncycastle.bcpg.ArmoredOutputStream;
 import org.bouncycastle.bcpg.HashAlgorithmTags;
@@ -50,15 +51,16 @@ class ArtifactSigner {
         String envKey = System.getenv("MAVEN_GPG_KEY");
         if (envKey != null && !envKey.isBlank()) {
             log.debug("Loading GPG key from MAVEN_GPG_KEY environment variable");
-            char[] passphrase = loadPassphrase();
             keyMaterial = envKey.getBytes();
             PGPSecretKey secretKey = extractSigningKey(keyMaterial);
+            char[] passphrase = loadPassphrase(describeKey(secretKey));
             PGPPrivateKey privateKey = decryptKey(secretKey, passphrase);
             return new ArtifactSigner(secretKey, privateKey);
         }
 
         String keyId = findDefaultKeyId();
-        char[] passphrase = loadPassphrase();
+        String keyDesc = describeKeyId(keyId);
+        char[] passphrase = loadPassphrase(keyDesc);
         keyMaterial = exportKey(keyId, passphrase);
         PGPSecretKey secretKey = extractSigningKey(keyMaterial);
         PGPPrivateKey privateKey = decryptKey(secretKey, passphrase);
@@ -196,20 +198,58 @@ class ArtifactSigner {
         throw new IOException("No signing key found in provided key material");
     }
 
-    private static char[] loadPassphrase() {
+    private static String describeKey(PGPSecretKey key) {
+        StringBuilder sb = new StringBuilder();
+        Iterator<String> uids = key.getUserIDs();
+        if (uids.hasNext()) {
+            sb.append(uids.next()).append(" ");
+        }
+        sb.append(String.format("(%016X)", key.getKeyID()));
+        return sb.toString();
+    }
+
+    private static String describeKeyId(String keyId) {
+        try {
+            ProcessBuilder pb = new ProcessBuilder(
+                    "gpg", "--batch", "--list-keys", "--with-colons", keyId);
+            pb.redirectErrorStream(false);
+            Process proc = pb.start();
+            String output;
+            try (InputStream in = proc.getInputStream();
+                    InputStream err = proc.getErrorStream()) {
+                output = new String(in.readAllBytes());
+                err.readAllBytes();
+            }
+            proc.waitFor();
+            for (String line : output.split("\n")) {
+                if (line.startsWith("uid:")) {
+                    String[] fields = line.split(":");
+                    if (fields.length > 9 && !fields[9].isEmpty()) {
+                        return fields[9] + " (" + keyId + ")";
+                    }
+                }
+            }
+        } catch (Exception e) {
+            // fall through
+        }
+        return keyId;
+    }
+
+    private static char[] loadPassphrase(String keyDescription) {
         String envPassphrase = System.getenv("MAVEN_GPG_PASSPHRASE");
         if (envPassphrase != null) {
             return envPassphrase.toCharArray();
         }
 
+        String prompt = "GPG passphrase for " + keyDescription + ": ";
         Console console = System.console();
         if (console != null) {
-            char[] pass = console.readPassword("GPG passphrase: ");
+            char[] pass = console.readPassword(prompt);
             return pass != null ? pass : new char[0];
         }
 
         try {
-            System.out.print("GPG passphrase: ");
+            System.out.print(prompt);
             System.out.flush();
             BufferedReader reader = new BufferedReader(new InputStreamReader(System.in));
             String line = reader.readLine();
