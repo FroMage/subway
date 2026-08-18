@@ -84,13 +84,14 @@ public class AccountResource extends ControllerWithUser<User> {
     @CheckedTemplate
     static class Templates {
         public static native TemplateInstance security(User user, List<PatView> tokens, String newToken,
-                List<GpgKeyView> gpgKeys, List<VerifiedEmailView> emails, List<NamespaceView> namespaces);
+                List<GpgKeyView> gpgKeys, List<VerifiedEmailView> emails, List<NamespaceView> namespaces,
+                boolean devMode);
     }
 
     @Path("/security")
     public TemplateInstance security() {
         return Templates.security(getUser(), buildPatViews(), null, buildGpgKeyViews(),
-                buildEmailViews(), buildNamespaceViews());
+                buildEmailViews(), buildNamespaceViews(), dnsVerifier.isMockEnabled());
     }
 
     @POST
@@ -338,6 +339,28 @@ public class AccountResource extends ControllerWithUser<User> {
         if (ns != null && ns.user.id.equals(getUser().id)) {
             ns.delete();
         }
+        security();
+    }
+
+    @POST
+    @Path("/security/mock-namespace-dns")
+    public void mockNamespaceDns(@RestForm long namespaceId) {
+        if (!dnsVerifier.isMockEnabled()) {
+            security();
+            return;
+        }
+        Namespace ns = Namespace.findById(namespaceId);
+        if (ns == null || !ns.user.id.equals(getUser().id)) {
+            security();
+            return;
+        }
+        if (ns.verified) {
+            flash("nsSuccess", ns.groupId + " is already verified");
+            security();
+            return;
+        }
+        dnsVerifier.addMockTxtRecord(ns.domain, "subway-verification=" + ns.verificationToken);
+        flash("nsSuccess", "Mock DNS record added for " + ns.domain + " — click Check DNS to verify.");
         security();
     }
 

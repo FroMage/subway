@@ -20,6 +20,7 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.response.ExtractableResponse;
 import io.restassured.response.Response;
 import io.restassured.response.ValidatableResponse;
+import model.Namespace;
 import model.PersonalAccessToken;
 import model.User;
 import model.VerifiedEmail;
@@ -211,6 +212,89 @@ class AccountResourceTest {
             return ve.verified;
         });
         assertThat(verified).isTrue();
+    }
+
+    @Test
+    void mockDnsThenVerifyNamespace() {
+        given()
+                .filter(cookieFilter)
+                .formParam("groupId", "io.quarkus.dnstest")
+                .post("/account/security/claim-namespace")
+                .then()
+                .statusCode(200);
+
+        long nsId = QuarkusTransaction.requiringNew().call(() -> {
+            Namespace ns = Namespace.findByGroupId("io.quarkus.dnstest");
+            assertThat(ns).isNotNull();
+            assertThat(ns.verified).isFalse();
+            return ns.id;
+        });
+
+        given()
+                .filter(cookieFilter)
+                .formParam("namespaceId", nsId)
+                .post("/account/security/mock-namespace-dns")
+                .then()
+                .statusCode(200);
+
+        given()
+                .filter(cookieFilter)
+                .formParam("namespaceId", nsId)
+                .post("/account/security/verify-namespace")
+                .then()
+                .statusCode(200);
+
+        boolean verified = QuarkusTransaction.requiringNew().call(() -> {
+            Namespace ns = Namespace.findById(nsId);
+            return ns.verified;
+        });
+        assertThat(verified).as("Namespace should be verified after mock DNS + check").isTrue();
+    }
+
+    @Test
+    void checkDnsWithoutMockFails() {
+        given()
+                .filter(cookieFilter)
+                .formParam("groupId", "io.quarkus.nomock")
+                .post("/account/security/claim-namespace")
+                .then()
+                .statusCode(200);
+
+        long nsId = QuarkusTransaction.requiringNew().call(() -> {
+            Namespace ns = Namespace.findByGroupId("io.quarkus.nomock");
+            return ns.id;
+        });
+
+        given()
+                .filter(cookieFilter)
+                .formParam("namespaceId", nsId)
+                .post("/account/security/verify-namespace")
+                .then()
+                .statusCode(200);
+
+        boolean verified = QuarkusTransaction.requiringNew().call(() -> {
+            Namespace ns = Namespace.findById(nsId);
+            return ns.verified;
+        });
+        assertThat(verified).as("Namespace should NOT be verified without DNS record").isFalse();
+    }
+
+    @Test
+    void securityPageShowsMockButtonInTestMode() {
+        given()
+                .filter(cookieFilter)
+                .formParam("groupId", "io.quarkus.mockbtn")
+                .post("/account/security/claim-namespace")
+                .then()
+                .statusCode(200);
+
+        given()
+                .filter(cookieFilter)
+                .get("/account/security")
+                .then()
+                .statusCode(200)
+                .body(containsString("Mock it"))
+                .body(containsString("Check DNS"));
     }
 
     @Test

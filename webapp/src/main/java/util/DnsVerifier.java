@@ -3,6 +3,9 @@ package util;
 import java.util.ArrayList;
 import java.util.Hashtable;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import javax.naming.NamingEnumeration;
 import javax.naming.NamingException;
@@ -10,6 +13,8 @@ import javax.naming.directory.Attribute;
 import javax.naming.directory.Attributes;
 import javax.naming.directory.DirContext;
 import javax.naming.directory.InitialDirContext;
+
+import io.quarkus.runtime.LaunchMode;
 
 import jakarta.enterprise.context.ApplicationScoped;
 
@@ -20,9 +25,26 @@ public class DnsVerifier {
 
     private static final Logger log = Logger.getLogger(DnsVerifier.class);
 
+    private final Map<String, Set<String>> mockRecords = new ConcurrentHashMap<>();
+
+    public boolean isMockEnabled() {
+        LaunchMode mode = LaunchMode.current();
+        return mode == LaunchMode.DEVELOPMENT || mode == LaunchMode.TEST;
+    }
+
+    public void addMockTxtRecord(String domain, String value) {
+        mockRecords.computeIfAbsent(domain, k -> ConcurrentHashMap.newKeySet()).add(value);
+    }
+
     public boolean verifyTxtRecord(String domain, String expectedToken) {
-        List<String> records = queryTxtRecords(domain);
         String expected = "subway-verification=" + expectedToken;
+
+        Set<String> mocked = mockRecords.get(domain);
+        if (mocked != null && mocked.contains(expected)) {
+            return true;
+        }
+
+        List<String> records = queryTxtRecords(domain);
         for (String record : records) {
             if (record.equals(expected)) {
                 return true;
