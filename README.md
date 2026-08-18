@@ -195,6 +195,44 @@ mvn deploy
 
 That's it. Njord intercepts the deploy, stages artifacts locally, then publishes them to Subway. If the connection drops mid-upload, re-run the same command — the server remembers what it already received and only the remainder gets re-sent.
 
+## Namespace Verification
+
+Before publishing, users must verify ownership of the groupId namespace they want to publish to. This follows the same model as Maven Central.
+
+### How it works
+
+1. **Claim** — User enters a groupId (e.g. `io.quarkus`) in Account > Security.
+2. **DNS proof** — Subway generates a verification token and asks the user to add a DNS TXT record to the corresponding domain (groupId segments reversed: `io.quarkus` → `quarkus.io`).
+3. **Verify** — User clicks "Check DNS", Subway queries the TXT records and confirms the token is present.
+4. **Enforce** — On every publish, each module's groupId must fall under a verified namespace owned by the publishing user.
+
+### Hierarchical ownership
+
+Verifying `io.quarkus` grants permission to publish `io.quarkus`, `io.quarkus.http`, `io.quarkus.anything.nested`, etc. There is no need to verify sub-namespaces separately.
+
+### Most-specific-wins rule
+
+When namespace claims overlap, the most specific (longest) matching namespace takes priority. This mirrors how DNS subdomain delegation works:
+
+- User A verifies `com.example` (proves ownership of `example.com`)
+- User B verifies `com.example.teamb` (proves ownership of `teamb.example.com`)
+
+Result:
+- A can publish to `com.example`, `com.example.core`, `com.example.util`, etc.
+- B can publish to `com.example.teamb` and anything below it.
+- A **cannot** publish to `com.example.teamb` — B's more specific claim takes priority.
+
+This is the correct behavior because the owner of `example.com` can delegate `teamb.example.com` to someone else via DNS. The ability to set a TXT record on `teamb.example.com` is legitimate proof of authority over that subdomain, independent of who controls the parent domain.
+
+### GroupId-to-domain mapping
+
+| GroupId | Domain | DNS TXT record |
+|---------|--------|----------------|
+| `io.quarkus` | `quarkus.io` | `subway-verification=<token>` |
+| `com.example` | `example.com` | `subway-verification=<token>` |
+| `com.example.teamb` | `teamb.example.com` | `subway-verification=<token>` |
+| `org.apache.maven` | `maven.apache.org` | `subway-verification=<token>` |
+
 ## Building
 
 ```bash

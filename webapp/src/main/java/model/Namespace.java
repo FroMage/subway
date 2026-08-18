@@ -48,17 +48,22 @@ public class Namespace extends PanacheEntity {
     }
 
     /**
-     * Check if any verified namespace owned by the given user covers the specified groupId.
-     * A namespace covers a groupId if the groupId equals or starts with the namespace's groupId + ".".
+     * Most-specific-wins: find the verified namespace with the longest groupId that covers
+     * the target, then check if it belongs to the given user. This means a child namespace
+     * (com.example.foo) takes priority over a parent (com.example), even if owned by
+     * different users — mirroring how DNS subdomain delegation works.
      */
     public static boolean isGroupIdAllowed(User user, String groupId) {
-        List<Namespace> namespaces = findVerifiedByUser(user);
-        for (Namespace ns : namespaces) {
+        List<Namespace> allVerified = find("verified = true").list();
+        Namespace mostSpecific = null;
+        for (Namespace ns : allVerified) {
             if (groupId.equals(ns.groupId) || groupId.startsWith(ns.groupId + ".")) {
-                return true;
+                if (mostSpecific == null || ns.groupId.length() > mostSpecific.groupId.length()) {
+                    mostSpecific = ns;
+                }
             }
         }
-        return false;
+        return mostSpecific != null && mostSpecific.user.id.equals(user.id);
     }
 
     public static String groupIdToDomain(String groupId) {
