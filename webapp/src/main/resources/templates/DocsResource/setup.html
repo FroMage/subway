@@ -68,7 +68,35 @@ function copyBlock(btn) {
 </div>
 
 <div class="card mb-4">
-    <div class="card-header"><h5 class="mb-0">3. Configure Njord properties</h5></div>
+    <div class="card-header"><h5 class="mb-0">3. Set a deployment repository</h5></div>
+    <div class="card-body">
+        <p>Maven's deploy plugin needs a target repository. If your parent POM already defines <code>distributionManagement</code>, you can skip this step.</p>
+        <p>If your parent POM does <strong>not</strong> define <code>distributionManagement</code> (e.g. <code>quarkiverse-parent</code> v22+), add it to your project POM:</p>
+        <div class="code-block">
+            <pre><code>&lt;distributionManagement&gt;
+    &lt;repository&gt;
+        &lt;id&gt;subway&lt;/id&gt;
+        &lt;url&gt;njord:&lt;/url&gt;
+    &lt;/repository&gt;
+    &lt;snapshotRepository&gt;
+        &lt;id&gt;subway&lt;/id&gt;
+        &lt;url&gt;njord:&lt;/url&gt;
+    &lt;/snapshotRepository&gt;
+&lt;/distributionManagement&gt;</code></pre>
+            <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
+        </div>
+        <p class="mt-2"><strong>Alternative:</strong> pass it via CLI flags (or <code>.mvn/maven.config</code>) instead of modifying the POM:</p>
+        <div class="code-block">
+            <pre><code>-DaltDeploymentRepository=subway::njord:
+-DaltSnapshotDeploymentRepository=subway::njord:</code></pre>
+            <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
+        </div>
+        <p class="text-muted mb-0">The <code>njord:</code> URL tells Njord to intercept the deploy directly. No real HTTP endpoint is needed — Njord stages artifacts locally and publishes them to Subway via the transport.</p>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><h5 class="mb-0">4. Configure Njord properties</h5></div>
     <div class="card-body">
         <ul class="nav nav-tabs" role="tablist">
             <li class="nav-item" role="presentation">
@@ -128,7 +156,7 @@ njord.publisher.subway.serverTarget=localhost:8080</code></pre>
 </div>
 
 <div class="card mb-4">
-    <div class="card-header"><h5 class="mb-0">4. Authenticate</h5></div>
+    <div class="card-header"><h5 class="mb-0">5. Authenticate</h5></div>
     <div class="card-body">
         <p>Create a Personal Access Token from <a href="{uri:AccountResource.security()}">Account &gt; Security Settings</a>, then add it to <code>~/.m2/settings.xml</code>:</p>
         <div class="code-block">
@@ -147,7 +175,7 @@ njord.publisher.subway.serverTarget=localhost:8080</code></pre>
 </div>
 
 <div class="card mb-4">
-    <div class="card-header"><h5 class="mb-0">5. Publish</h5></div>
+    <div class="card-header"><h5 class="mb-0">6. Publish</h5></div>
     <div class="card-body">
         <p>With the extension, plugin, and properties in place, publishing is just:</p>
         <div class="code-block">
@@ -183,6 +211,12 @@ njord.publisher.subway.serverTarget=localhost:8080</code></pre>
 
             <dt><code>Missing or invalid Authorization header</code></dt>
             <dd>Your token is missing or incorrect. Check <code>settings.xml</code> uses server ID <code>subway</code>, or pass <code>-Dnjord.publisher.subway.token=...</code>.</dd>
+
+            <dt>Deploy fails with <code>Could not transfer metadata ... Name or service not known</code></dt>
+            <dd>Njord didn't intercept the deploy. This typically happens when your project has no <code>distributionManagement</code> section (common with <code>quarkiverse-parent</code> v22+). Add a <code>distributionManagement</code> with <code>njord:</code> URLs to your POM, or pass <code>-DaltDeploymentRepository=subway::njord:</code> and <code>-DaltSnapshotDeploymentRepository=subway::njord:</code> on the command line. See step 3 above.</dd>
+
+            <dt><code>Session failed; no stores created in this session</code></dt>
+            <dd>Same cause as above — Njord couldn't find a repository to intercept. Make sure either <code>distributionManagement</code> is defined or the <code>altDeploymentRepository</code> flags are set.</dd>
 
             <dt>Deploy fails with <code>405 Not Allowed</code> from a remote repository</dt>
             <dd>Njord didn't intercept the deploy. Check that both <code>njord.releaseUrl</code> and <code>njord.snapshotUrl</code> are set — missing the one that matches your project's version (SNAPSHOT vs release) will cause Maven to deploy directly to the original repository.</dd>

@@ -31,6 +31,20 @@ class TerminalProgress {
         this.startNanos = System.nanoTime();
     }
 
+    void signing(int count) {
+        printStage("Signing", count + " artifacts");
+    }
+
+    void onFileSigned(String path, int current, int total) {
+        String fileName = path.substring(path.lastIndexOf('/') + 1);
+        printOverwrite(label("Signing") + "  " + current + "/" + total + "  " + dim(fileName));
+    }
+
+    void signingDone(int count) {
+        String check = color ? GREEN + "✓" + RESET : "done";
+        out.println(CLEAR_LINE + label("Signing") + "  " + check + "  " + count + " signatures generated");
+    }
+
     void negotiateDone() {
         negotiateNanos = System.nanoTime() - startNanos;
     }

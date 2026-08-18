@@ -8,7 +8,10 @@ import eu.maveniverse.maven.njord.shared.store.ArtifactStore;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import io.quarkus.subway.client.CommitResult;
@@ -45,7 +48,8 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
     @Override
     protected void doPublish(ArtifactStore store) throws IOException {
         String releaseId = store.name();
-        List<ManifestEntry> manifest = buildManifest(store);
+        Map<String, byte[]> signatures = signArtifacts(store);
+        List<ManifestEntry> manifest = buildManifest(store, signatures);
         TerminalProgress progress = new TerminalProgress();
 
         try (SubwayClient client = new SubwayClient(config.serverTarget(), config.token())) {
@@ -55,7 +59,7 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
             progress.negotiateDone();
 
             while (!needed.isEmpty()) {
-                List<UploadEntry> entries = buildUploadEntries(store, needed);
+                List<UploadEntry> entries = buildUploadEntries(store, needed, signatures);
                 client.upload(releaseId, entries, progress::onFileUploaded);
 
                 NegotiateResult retry = client.negotiate(releaseId, manifest);
@@ -87,7 +91,54 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
         progress.published(releaseId, manifest.size(), totalBytes);
     }
 
-    private List<ManifestEntry> buildManifest(ArtifactStore store) throws IOException {
+    private Map<String, byte[]> signArtifacts(ArtifactStore store) throws IOException {
+        Set<String> existingPaths = new HashSet<>();
+        List<Artifact> toSign = new ArrayList<>();
+
+        for (Artifact artifact : store.artifacts()) {
+            existingPaths.add(artifactPath(artifact));
+        }
+
+        for (Artifact artifact : store.artifacts()) {
+            String ext = artifact.getExtension();
+            if (ext.endsWith(".asc") || ext.endsWith(".md5") || ext.endsWith(".sha1")
+                    || ext.endsWith(".sha256") || ext.endsWith(".sha512")) {
+                continue;
+            }
+            String sigPath = artifactPath(artifact) + ".asc";
+            if (!existingPaths.contains(sigPath)) {
+                toSign.add(artifact);
+            }
+        }
+
+        if (toSign.isEmpty()) {
+            return Map.of();
+        }
+
+        TerminalProgress progress = new TerminalProgress();
+        progress.signing(toSign.size());
+
+        ArtifactSigner signer = ArtifactSigner.create();
+        Map<String, byte[]> signatures = new HashMap<>();
+        int count = 0;
+
+        for (Artifact artifact : toSign) {
+            try (InputStream is = store.artifactContent(artifact).orElseThrow()) {
+                byte[] content = is.readAllBytes();
+                byte[] sig = signer.sign(content);
+                String sigPath = artifactPath(artifact) + ".asc";
+                signatures.put(sigPath, sig);
+            }
+            count++;
+            progress.onFileSigned(artifactPath(artifact), count, toSign.size());
+        }
+
+        progress.signingDone(toSign.size());
+        return signatures;
+    }
+
+    private List<ManifestEntry> buildManifest(ArtifactStore store, Map<String, byte[]> signatures)
+            throws IOException {
         List<ManifestEntry> entries = new ArrayList<>();
 
         for (Artifact artifact : store.artifacts()) {
@@ -98,11 +149,16 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
             }
         }
 
+        for (Map.Entry<String, byte[]> sig : signatures.entrySet()) {
+            entries.add(new ManifestEntry(
+                    sig.getKey(), sig.getValue().length, SubwayClient.sha256Hex(sig.getValue())));
+        }
+
         return entries;
     }
 
-    private List<UploadEntry> buildUploadEntries(ArtifactStore store, Set<String> needed)
-            throws IOException {
+    private List<UploadEntry> buildUploadEntries(ArtifactStore store, Set<String> needed,
+            Map<String, byte[]> signatures) throws IOException {
         List<UploadEntry> entries = new ArrayList<>();
 
         for (Artifact artifact : store.artifacts()) {
@@ -110,6 +166,12 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
             if (!needed.contains(path)) continue;
             try (InputStream is = store.artifactContent(artifact).orElseThrow()) {
                 entries.add(new UploadEntry(path, is.readAllBytes()));
+            }
+        }
+
+        for (Map.Entry<String, byte[]> sig : signatures.entrySet()) {
+            if (needed.contains(sig.getKey())) {
+                entries.add(new UploadEntry(sig.getKey(), sig.getValue()));
             }
         }
 

@@ -88,7 +88,7 @@ A [Njord](https://github.com/maveniverse/njord) publisher that plugs into the ex
 
 ## Configuring a Project to Use Subway
 
-Three things are needed: the core extension, the Njord plugin, and Njord properties. The Subway web UI also has a [setup guide](/docs/setup) with troubleshooting tips.
+The setup requires the core extension, the Njord plugin, a deployment repository target, Njord properties, and authentication. The Subway web UI also has a [setup guide](/docs/setup) with troubleshooting tips.
 
 ### 1. Add the core extension
 
@@ -131,7 +131,37 @@ In your project's `pom.xml`, add the Njord plugin with the Subway transport:
 
 If your project uses `pluginManagement`, add it there too so child modules inherit the configuration.
 
-### 3. Configure Njord properties
+### 3. Add distributionManagement
+
+Your project POM must have a `distributionManagement` section so Maven's deploy plugin knows where to send artifacts. If your parent POM already provides one (e.g. `quarkiverse-parent` v15 or earlier), you can skip this step.
+
+If your parent POM does **not** define `distributionManagement` (e.g. `quarkiverse-parent` v22+), add it to your project POM:
+
+```xml
+<distributionManagement>
+    <repository>
+        <id>subway</id>
+        <url>njord:</url>
+    </repository>
+    <snapshotRepository>
+        <id>subway</id>
+        <url>njord:</url>
+    </snapshotRepository>
+</distributionManagement>
+```
+
+The `njord:` URL tells Njord to intercept the deploy directly — no real HTTP endpoint is needed. The `id` must match the server ID in your `settings.xml` (see step 5).
+
+**Alternative: CLI flags instead of POM changes.** If you don't want to modify the POM, pass the deployment repository via `.mvn/maven.config` or the command line:
+
+```
+-DaltDeploymentRepository=subway::njord:
+-DaltSnapshotDeploymentRepository=subway::njord:
+```
+
+Both approaches are equivalent. The POM approach is cleaner; the CLI approach avoids POM changes.
+
+### 4. Configure Njord properties
 
 Create `.mvn/maven.config` in your project root. Maven reads this file automatically and applies the flags to every invocation from that project:
 
@@ -158,7 +188,7 @@ All properties can also be passed directly on the command line. Command-line fla
 | `njord.publisher.subway.serverTarget` | Subway server address in `host:port` form |
 | `njord.publisher.subway.token` | PAT for authentication (prefer `settings.xml` instead) |
 
-### 4. Authenticate
+### 5. Authenticate
 
 Create a Personal Access Token (PAT) from the Subway web UI under Account > Security Settings. The raw token is shown once at creation time — copy it immediately.
 
@@ -185,7 +215,7 @@ This follows the same pattern as Maven Central tokens. The password can be [encr
 
 The command-line property takes precedence over settings.xml if both are set.
 
-### 5. Publish
+### 6. Publish
 
 With the extension, plugin, properties, and token in place:
 
