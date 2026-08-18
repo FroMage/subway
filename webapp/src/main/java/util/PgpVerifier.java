@@ -34,9 +34,10 @@ public class PgpVerifier {
 
     private static final Logger log = Logger.getLogger(PgpVerifier.class);
 
+    // Ubuntu first: keys.openpgp.org strips user IDs unless the owner verified on their site
     private static final String[] KEYSERVERS = {
-            "https://keys.openpgp.org/vks/v1/by-fingerprint/",
             "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x",
+            "https://keys.openpgp.org/vks/v1/by-fingerprint/",
     };
 
     public record ParsedKey(String fingerprint, String keyId, List<String> userIds,
@@ -154,6 +155,7 @@ public class PgpVerifier {
                 .connectTimeout(Duration.ofSeconds(10))
                 .followRedirects(HttpClient.Redirect.NORMAL)
                 .build();
+        String fallback = null;
         for (String baseUrl : KEYSERVERS) {
             try {
                 HttpRequest request = HttpRequest.newBuilder()
@@ -165,14 +167,24 @@ public class PgpVerifier {
                         HttpResponse.BodyHandlers.ofString());
                 if (response.statusCode() == 200
                         && response.body().contains("BEGIN PGP PUBLIC KEY BLOCK")) {
-                    return response.body().strip();
+                    String armored = response.body().strip();
+                    try {
+                        ParsedKey parsed = parsePublicKey(armored);
+                        if (!parsed.userIds().isEmpty()) {
+                            return armored;
+                        }
+                    } catch (Exception ignored) {
+                    }
+                    if (fallback == null) {
+                        fallback = armored;
+                    }
                 }
             } catch (IOException | InterruptedException e) {
                 log.debugf("Keyserver fetch failed for %s at %s: %s",
                         fingerprint, baseUrl, e.getMessage());
             }
         }
-        return null;
+        return fallback;
     }
 
     public static boolean isKeyOnKeyserver(String fingerprint) {
