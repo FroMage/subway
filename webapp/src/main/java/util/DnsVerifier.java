@@ -36,6 +36,11 @@ public class DnsVerifier {
         mockRecords.computeIfAbsent(domain, k -> ConcurrentHashMap.newKeySet()).add(value);
     }
 
+    public boolean hasMockTxtRecord(String domain, String token) {
+        Set<String> mocked = mockRecords.get(domain);
+        return mocked != null && mocked.contains("subway-verification=" + token);
+    }
+
     public boolean verifyTxtRecord(String domain, String expectedToken) {
         String expected = "subway-verification=" + expectedToken;
 

@@ -66,7 +66,8 @@ public class AccountResource extends ControllerWithUser<User> {
     }
 
     public record NamespaceView(long id, String groupId, String domain, boolean verified,
-            String verificationToken, LocalDateTime createdAt, LocalDateTime verifiedAt) {
+            String verificationToken, LocalDateTime createdAt, LocalDateTime verifiedAt,
+            boolean mocked) {
     }
 
     @Inject
@@ -436,7 +437,8 @@ public class AccountResource extends ControllerWithUser<User> {
         List<Namespace> namespaces = Namespace.findByUser(getUser());
         return namespaces.stream()
                 .map(ns -> new NamespaceView(ns.id, ns.groupId, ns.domain, ns.verified,
-                        ns.verificationToken, ns.createdAt, ns.verifiedAt))
+                        ns.verificationToken, ns.createdAt, ns.verifiedAt,
+                        !ns.verified && dnsVerifier.hasMockTxtRecord(ns.domain, ns.verificationToken)))
                 .toList();
     }
 }

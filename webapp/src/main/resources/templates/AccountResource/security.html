@@ -212,11 +212,15 @@
                                 <button type="submit" class="btn btn-sm btn-outline-primary">Check DNS</button>
                             </form>
                             {#if devMode}
-                            <form method="post" action="{uri:AccountResource.mockNamespaceDns(0)}" style="display:inline" class="ms-1">
-                                {#authenticityToken /}
-                                <input type="hidden" name="namespaceId" value="{ns.id}">
-                                <button type="submit" class="btn btn-sm btn-outline-secondary">Mock it</button>
-                            </form>
+                                {#if ns.mocked}
+                                <span class="badge bg-info text-dark ms-1">Mocked</span>
+                                {#else}
+                                <form method="post" action="{uri:AccountResource.mockNamespaceDns(0)}" style="display:inline" class="ms-1">
+                                    {#authenticityToken /}
+                                    <input type="hidden" name="namespaceId" value="{ns.id}">
+                                    <button type="submit" class="btn btn-sm btn-outline-secondary">Mock it</button>
+                                </form>
+                                {/if}
                             {/if}
                         {/if}
                     </td>
