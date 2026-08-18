@@ -172,6 +172,7 @@ public class MavenMetadataExtractor {
             }
         }
 
+        validateVersionConsistency(effectiveModels, errors);
         validateNamespaceOwnership(repo.user, effectiveModels, errors);
         validateFileOwnership(pomCache, allStagingPaths, errors);
         validateRequiredArtifacts(effectiveModels, allStagingPaths, errors);
@@ -224,6 +225,29 @@ public class MavenMetadataExtractor {
         }
 
         return false;
+    }
+
+    private static void validateVersionConsistency(List<Model> models, List<String> errors) {
+        List<String> snapshots = new ArrayList<>();
+        List<String> releases = new ArrayList<>();
+        for (Model model : models) {
+            String version = model.getVersion();
+            if (version == null) {
+                continue;
+            }
+            String gav = model.getGroupId() + ":" + model.getArtifactId() + ":" + version;
+            if (version.endsWith("-SNAPSHOT")) {
+                snapshots.add(gav);
+            } else {
+                releases.add(gav);
+            }
+        }
+        if (!snapshots.isEmpty() && !releases.isEmpty()) {
+            errors.add("Upload mixes snapshot and release versions. Snapshots: "
+                    + snapshots.get(0) + (snapshots.size() > 1 ? " (+" + (snapshots.size() - 1) + " more)" : "")
+                    + ". Releases: "
+                    + releases.get(0) + (releases.size() > 1 ? " (+" + (releases.size() - 1) + " more)" : ""));
+        }
     }
 
     private static void validateNamespaceOwnership(User user, List<Model> models,

@@ -560,6 +560,27 @@ class UploadResourceTest {
         assertThat(commit.errors()).anyMatch(e -> e.contains("does not match module"));
     }
 
+    @Test
+    void commitFailsWhenMixingSnapshotAndRelease() throws Exception {
+        String releaseId = "rest-test-mixed-versions";
+        byte[] releasePom = validPom("io.quarkus.test", "mixed-release", "1.0", "pom");
+        byte[] snapshotPom = validPom("io.quarkus.test", "mixed-snapshot", "2.0-SNAPSHOT", "pom");
+        String releasePath = "io/quarkus/test/mixed-release/1.0/mixed-release-1.0.pom";
+        String snapshotPath = "io/quarkus/test/mixed-snapshot/2.0-SNAPSHOT/mixed-snapshot-2.0-SNAPSHOT.pom";
+
+        List<ManifestEntry> manifest = new ArrayList<>();
+        List<UploadEntry> uploads = new ArrayList<>();
+        addSigned(releasePath, releasePom, manifest, uploads);
+        addSigned(snapshotPath, snapshotPom, manifest, uploads);
+
+        subwayClient.negotiate(releaseId, manifest);
+        subwayClient.upload(releaseId, uploads);
+
+        CommitResult commit = subwayClient.commit(releaseId);
+        assertThat(commit.success()).isFalse();
+        assertThat(commit.errors()).anyMatch(e -> e.contains("mixes snapshot and release"));
+    }
+
     // --- auth tests ---
 
     @Test
