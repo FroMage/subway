@@ -19,7 +19,6 @@ import io.quarkus.subway.client.UploadEntry;
 
 import org.eclipse.aether.RepositorySystem;
 import org.eclipse.aether.artifact.Artifact;
-import org.eclipse.aether.metadata.Metadata;
 import org.eclipse.aether.repository.RemoteRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -99,14 +98,6 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
             }
         }
 
-        for (Metadata metadata : store.metadata()) {
-            try (InputStream is = store.metadataContent(metadata).orElseThrow()) {
-                byte[] content = is.readAllBytes();
-                entries.add(new ManifestEntry(
-                        metadataPath(metadata), content.length, SubwayClient.sha256Hex(content)));
-            }
-        }
-
         return entries;
     }
 
@@ -118,14 +109,6 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
             String path = artifactPath(artifact);
             if (!needed.contains(path)) continue;
             try (InputStream is = store.artifactContent(artifact).orElseThrow()) {
-                entries.add(new UploadEntry(path, is.readAllBytes()));
-            }
-        }
-
-        for (Metadata metadata : store.metadata()) {
-            String path = metadataPath(metadata);
-            if (!needed.contains(path)) continue;
-            try (InputStream is = store.metadataContent(metadata).orElseThrow()) {
                 entries.add(new UploadEntry(path, is.readAllBytes()));
             }
         }
@@ -146,16 +129,4 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
         return sb.toString();
     }
 
-    static String metadataPath(Metadata metadata) {
-        StringBuilder sb = new StringBuilder();
-        sb.append(metadata.getGroupId().replace('.', '/'));
-        if (metadata.getArtifactId() != null && !metadata.getArtifactId().isEmpty()) {
-            sb.append('/').append(metadata.getArtifactId());
-            if (metadata.getVersion() != null && !metadata.getVersion().isEmpty()) {
-                sb.append('/').append(metadata.getVersion());
-            }
-        }
-        sb.append('/').append(metadata.getType());
-        return sb.toString();
-    }
 }
