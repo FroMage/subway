@@ -169,6 +169,7 @@ public class MavenMetadataExtractor {
             }
         }
 
+        validateFileOwnership(pomCache, allStagingPaths, errors);
         validateRequiredArtifacts(effectiveModels, allStagingPaths, errors);
         validateSignatures(repo, files, allStagingPaths, progress, errors);
 
@@ -219,6 +220,43 @@ public class MavenMetadataExtractor {
         }
 
         return false;
+    }
+
+    private static void validateFileOwnership(Map<String, byte[]> pomCache, Set<String> allPaths,
+            List<String> errors) {
+        Map<String, String> dirToPrefix = new HashMap<>();
+        for (String pomPath : pomCache.keySet()) {
+            int lastSlash = pomPath.lastIndexOf('/');
+            if (lastSlash <= 0) {
+                continue;
+            }
+            String dir = pomPath.substring(0, lastSlash + 1);
+            String pomFilename = pomPath.substring(lastSlash + 1);
+            String prefix = pomFilename.substring(0, pomFilename.length() - ".pom".length());
+            dirToPrefix.put(dir, prefix);
+        }
+
+        for (String path : allPaths) {
+            int lastSlash = path.lastIndexOf('/');
+            if (lastSlash <= 0) {
+                errors.add("Invalid artifact path (no directory structure): " + path);
+                continue;
+            }
+
+            String dir = path.substring(0, lastSlash + 1);
+            String filename = path.substring(lastSlash + 1);
+
+            if (!dirToPrefix.containsKey(dir)) {
+                errors.add("File does not belong to any module in this release: " + path);
+                continue;
+            }
+
+            String expectedPrefix = dirToPrefix.get(dir);
+            if (!filename.startsWith(expectedPrefix)) {
+                errors.add("Filename does not match module: expected prefix '"
+                        + expectedPrefix + "' but got '" + filename + "' in " + path);
+            }
+        }
     }
 
     private static void validatePomMetadata(Model model, String path, List<String> errors) {

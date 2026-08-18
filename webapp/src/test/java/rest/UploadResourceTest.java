@@ -488,6 +488,50 @@ class UploadResourceTest {
         assertThat(commit.errors()).anyMatch(e -> e.contains("Missing GPG signature"));
     }
 
+    @Test
+    void commitFailsWhenFileDoesNotBelongToModule() throws Exception {
+        String releaseId = "rest-test-orphan-file";
+        byte[] pomContent = validPom("io.quarkus.test", "orphan-check", "1.0", "pom");
+        String pomPath = "io/quarkus/test/orphan-check/1.0/orphan-check-1.0.pom";
+        byte[] strayContent = "stray-file".getBytes(StandardCharsets.UTF_8);
+        String strayPath = "io/quarkus/test/other-module/1.0/other-module-1.0.jar";
+
+        List<ManifestEntry> manifest = new ArrayList<>();
+        List<UploadEntry> uploads = new ArrayList<>();
+        addSigned(pomPath, pomContent, manifest, uploads);
+        manifest.add(ManifestEntry.of(strayPath, strayContent));
+        uploads.add(new UploadEntry(strayPath, strayContent));
+
+        subwayClient.negotiate(releaseId, manifest);
+        subwayClient.upload(releaseId, uploads);
+
+        CommitResult commit = subwayClient.commit(releaseId);
+        assertThat(commit.success()).isFalse();
+        assertThat(commit.errors()).anyMatch(e -> e.contains("does not belong to any module"));
+    }
+
+    @Test
+    void commitFailsWhenFilenameDoesNotFollowConvention() throws Exception {
+        String releaseId = "rest-test-bad-filename";
+        byte[] pomContent = validPom("io.quarkus.test", "naming-check", "1.0", "pom");
+        String pomPath = "io/quarkus/test/naming-check/1.0/naming-check-1.0.pom";
+        byte[] badContent = "bad-name".getBytes(StandardCharsets.UTF_8);
+        String badPath = "io/quarkus/test/naming-check/1.0/wrong-name.jar";
+
+        List<ManifestEntry> manifest = new ArrayList<>();
+        List<UploadEntry> uploads = new ArrayList<>();
+        addSigned(pomPath, pomContent, manifest, uploads);
+        manifest.add(ManifestEntry.of(badPath, badContent));
+        uploads.add(new UploadEntry(badPath, badContent));
+
+        subwayClient.negotiate(releaseId, manifest);
+        subwayClient.upload(releaseId, uploads);
+
+        CommitResult commit = subwayClient.commit(releaseId);
+        assertThat(commit.success()).isFalse();
+        assertThat(commit.errors()).anyMatch(e -> e.contains("does not match module"));
+    }
+
     // --- auth tests ---
 
     @Test
