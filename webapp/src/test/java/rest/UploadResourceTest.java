@@ -254,16 +254,10 @@ class UploadResourceTest {
     @Test
     void asyncStreamManyFiles() throws Exception {
         String releaseId = "rest-test-async-many";
-        int fileCount = 20;
 
         List<ManifestEntry> manifest = new ArrayList<>();
         List<UploadEntry> uploads = new ArrayList<>();
-        for (int i = 0; i < fileCount; i++) {
-            byte[] content = ("content-" + i).getBytes(StandardCharsets.UTF_8);
-            String path = "io/quarkus/test/async-many/" + i + "/file-" + i + ".txt";
-            manifest.add(ManifestEntry.of(path, content));
-            uploads.add(new UploadEntry(path, content));
-        }
+        buildSignedModules("io.quarkus.test", "async-many", 10, manifest, uploads);
 
         subwayClient.negotiate(releaseId, manifest);
 
@@ -305,16 +299,11 @@ class UploadResourceTest {
     private void resilience(String label, int failAfter, String failMode,
             boolean clientSideFailure) throws Exception {
         String releaseId = "resil-" + label;
-        int fileCount = 20;
 
         List<ManifestEntry> manifest = new ArrayList<>();
         List<UploadEntry> allEntries = new ArrayList<>();
-        for (int i = 0; i < fileCount; i++) {
-            byte[] content = ("resilience-content-" + i + "-" + releaseId).getBytes(StandardCharsets.UTF_8);
-            String path = "io/quarkus/test/" + releaseId + "/" + i + "/file-" + i + ".txt";
-            manifest.add(ManifestEntry.of(path, content));
-            allEntries.add(new UploadEntry(path, content));
-        }
+        buildSignedModules("io.quarkus.test", releaseId, 10, manifest, allEntries);
+        int fileCount = manifest.size();
 
         NegotiateResult firstNeg = subwayClient.negotiate(releaseId, manifest);
         assertThat(firstNeg.needAll()).isTrue();
@@ -384,6 +373,17 @@ class UploadResourceTest {
             sig.encode(aos);
         }
         return out.toByteArray();
+    }
+
+    private void buildSignedModules(String groupId, String baseName, int count,
+            List<ManifestEntry> manifest, List<UploadEntry> uploads) throws Exception {
+        String groupPath = groupId.replace('.', '/');
+        for (int i = 0; i < count; i++) {
+            String artifactId = baseName + "-" + i;
+            byte[] pomContent = validPom(groupId, artifactId, "1.0", "pom");
+            String pomPath = groupPath + "/" + artifactId + "/1.0/" + artifactId + "-1.0.pom";
+            addSigned(pomPath, pomContent, manifest, uploads);
+        }
     }
 
     private void addSigned(String path, byte[] content,

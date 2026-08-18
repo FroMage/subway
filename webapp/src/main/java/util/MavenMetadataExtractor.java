@@ -97,6 +97,7 @@ public class MavenMetadataExtractor {
         }
 
         if (pomCache.isEmpty()) {
+            errors.add("No POM files found in upload");
             return new ValidationResult(errors);
         }
 
