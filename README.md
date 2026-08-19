@@ -61,6 +61,7 @@ See `benchmarks.txt` for upload strategy comparisons and resilience testing deta
 ```
 maven-subway/
 ├── client/                Standalone upload client (Vert.x, no Maven dependency)
+├── cli/                   JBang-compatible CLI (subway login)
 ├── maven-transport/       Njord publisher plugin ("subway")
 ├── extension/             Maven core extension bundling Njord + Subway
 └── webapp/                Quarkus Renarde web app — upload server
@@ -85,6 +86,83 @@ A standalone Java client for the Subway upload protocol. Depends only on `vertx-
 ### maven-transport
 
 A [Njord](https://github.com/maveniverse/njord) publisher that plugs into the existing Maven extension infrastructure. It implements `ArtifactStorePublisherSupport` and is discovered via Sisu (`@Named("subway")`). Adapts Maven artifact iteration to the `SubwayClient` API.
+
+## CLI
+
+Subway includes a command-line tool for authenticating with a Subway server. It uses the OAuth 2.0 Device Authorization flow — the CLI opens your browser, you log in and approve, and the token is saved to your Maven `settings.xml` automatically.
+
+### Installing with JBang
+
+[JBang](https://www.jbang.dev) lets you install the CLI as a regular command:
+
+```bash
+# Install (one-time)
+jbang app install subway@io.quarkus.subway:subway-cli:1.0.0-SNAPSHOT
+
+# Now 'subway' is available as a command
+subway --help
+```
+
+If you don't have JBang, install it first: `curl -Ls https://sh.jbang.dev | bash -s - app setup`
+
+You can also run it without installing:
+
+```bash
+jbang subway@io.quarkus.subway:subway-cli:1.0.0-SNAPSHOT login --server https://subway.example.com
+```
+
+### `subway login`
+
+Authenticates with a Subway server and saves the token to `~/.m2/settings.xml`.
+
+```bash
+subway login --server https://subway.example.com
+```
+
+The command will:
+1. Request a device code from the server
+2. Open your browser to the approval page (or print the URL if `--no-browser` is set)
+3. Display a short code (e.g. `ABCD-1234`) to enter in the browser
+4. Poll until you approve, then save the token
+
+Once complete, your `~/.m2/settings.xml` will contain:
+
+```xml
+<servers>
+    <server>
+        <id>subway</id>
+        <password>sbwy_...</password>
+    </server>
+</servers>
+```
+
+This is the same format used by Maven Central tokens. The `<id>` matches the server ID in your project's `distributionManagement`.
+
+#### Options
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--server` | *(required)* | Subway server URL |
+| `--server-id` | `subway` | Maven `<server><id>` to store the token under |
+| `--token-name` | `MVN` | Name for the token (visible in the web UI) |
+| `--replace` | `false` | Replace an existing token |
+| `--no-browser` | `false` | Don't open the browser automatically |
+
+#### Examples
+
+```bash
+# Basic login
+subway login --server https://subway.example.com
+
+# Login with a custom server ID (useful if you have multiple Subway instances)
+subway login --server https://staging.subway.example.com --server-id subway-staging
+
+# Replace an expired token
+subway login --server https://subway.example.com --replace
+
+# CI/headless — print the URL instead of opening a browser
+subway login --server https://subway.example.com --no-browser
+```
 
 ## Configuring a Project to Use Subway
 
@@ -190,9 +268,17 @@ All properties can also be passed directly on the command line. Command-line fla
 
 ### 5. Authenticate
 
-Create a Personal Access Token (PAT) from the Subway web UI under Account > Security Settings. The raw token is shown once at creation time — copy it immediately.
+**Option A: CLI login (recommended)**
 
-**Option A: settings.xml (recommended)**
+```bash
+subway login --server https://subway.example.com
+```
+
+This opens your browser, you approve in the web UI, and the token is saved to `~/.m2/settings.xml` automatically. See the [CLI](#cli) section for installation.
+
+**Option B: Manual token**
+
+Create a Personal Access Token (PAT) from the Subway web UI under Account > Security Settings. The raw token is shown once at creation time — copy it immediately. Add it to your `settings.xml`:
 
 ```xml
 <settings>
@@ -207,7 +293,7 @@ Create a Personal Access Token (PAT) from the Subway web UI under Account > Secu
 
 This follows the same pattern as Maven Central tokens. The password can be [encrypted](https://maven.apache.org/guides/mini/guide-encryption.html) with `mvn --encrypt-password`.
 
-**Option B: command-line property**
+**Option C: command-line property**
 
 ```bash
 -Dnjord.publisher.subway.token=sbwy_YOUR_TOKEN_HERE
@@ -266,8 +352,8 @@ This is the correct behavior because the owner of `example.com` can delegate `te
 ## Building
 
 ```bash
-# Build the client and transport
-mvn install -pl client,maven-transport
+# Build the client, CLI, and transport
+mvn install -pl client,cli,maven-transport
 
 # Run the protocol tests
 mvn test -f integration-tests/
@@ -280,4 +366,7 @@ mvn quarkus:dev -f webapp/
 
 # Run upload tests
 mvn test -f webapp/ -Dtest=UploadResourceTest -Dtest-containers -Dstart-containers
+
+# Run CLI tests
+mvn test -f cli/
 ```
