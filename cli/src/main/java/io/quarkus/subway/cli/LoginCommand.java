@@ -40,7 +40,11 @@ public class LoginCommand implements Runnable {
         try {
             doLogin();
         } catch (Exception e) {
-            System.err.println("Error: " + e.getMessage());
+            String msg = e.getMessage();
+            if (msg == null) {
+                msg = e.getClass().getName();
+            }
+            System.err.println("Error: " + msg);
             System.exit(1);
         }
     }
@@ -75,10 +79,15 @@ public class LoginCommand implements Runnable {
             throw new IOException("Failed to request device code: " + codeResponse.body());
         }
 
-        String deviceCode = extractJsonString(codeResponse.body(), "deviceCode");
-        String userCode = extractJsonString(codeResponse.body(), "userCode");
-        String verificationUriComplete = extractJsonString(codeResponse.body(), "verificationUriComplete");
-        int interval = extractJsonInt(codeResponse.body(), "interval", 5);
+        String responseBody = codeResponse.body();
+        String deviceCode = extractJsonString(responseBody, "deviceCode");
+        String userCode = extractJsonString(responseBody, "userCode");
+        String verificationUriComplete = extractJsonString(responseBody, "verificationUriComplete");
+        int interval = extractJsonInt(responseBody, "interval", 5);
+
+        if (deviceCode == null || userCode == null || verificationUriComplete == null) {
+            throw new IOException("Unexpected response from server: " + responseBody);
+        }
 
         System.out.println();
         System.out.println("  Open this URL in your browser:");
@@ -116,6 +125,9 @@ public class LoginCommand implements Runnable {
 
             if (tokenResponse.statusCode() == 200) {
                 String accessToken = extractJsonString(tokenResponse.body(), "accessToken");
+                if (accessToken == null) {
+                    throw new IOException("Server approved but returned no token: " + tokenResponse.body());
+                }
                 System.out.println(" approved!");
                 System.out.println();
 
