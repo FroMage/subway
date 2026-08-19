@@ -126,6 +126,7 @@ What it does:
 | `--server` | *(saved)* | Subway server URL (required on first run, saved for later) |
 | `--server-id` | `subway` | Maven server ID |
 | `--token-name` | `MVN` | Name for the token |
+| `--replace-token` | `false` | Force obtaining a new token even if one exists |
 | `--no-browser` | `false` | Don't open the browser automatically |
 | `--gpg-fingerprint` | *(auto-detect)* | GPG key fingerprint |
 

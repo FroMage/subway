@@ -26,6 +26,9 @@ public class SetupCommand implements Runnable {
     @Option(names = "--token-name", defaultValue = "MVN", description = "Name for the token (default: MVN)")
     String tokenName;
 
+    @Option(names = "--replace-token", description = "Force obtaining a new token even if one exists")
+    boolean replaceToken;
+
     @Option(names = "--no-browser", description = "Don't open the browser automatically")
     boolean noBrowser;
 
@@ -94,10 +97,14 @@ public class SetupCommand implements Runnable {
         }
 
         String existingToken = MavenSettings.readServerPassword(settingsPath, serverId);
-        if (existingToken != null) {
+        if (existingToken != null && !replaceToken) {
             System.out.println("Already authenticated (token found in " + settingsPath + ")");
             SubwayConfig.saveServer(baseUrl);
             return baseUrl;
+        }
+
+        if (existingToken != null) {
+            System.out.println("Replacing existing token...");
         }
 
         System.out.println("No token found. Starting device login...");
