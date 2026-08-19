@@ -60,6 +60,11 @@ public class ModuleMetadata extends PanacheEntity {
                 StagingRepository.StagingStatus.PUBLISHED).list();
     }
 
+    public static ModuleMetadata findPublishedByGav(String groupId, String artifactId, String version) {
+        return find("stagingRepository.status = ?1 and groupId = ?2 and artifactId = ?3 and version = ?4",
+                StagingRepository.StagingStatus.PUBLISHED, groupId, artifactId, version).firstResult();
+    }
+
     public static ModuleMetadata findByRepositoryAndId(StagingRepository repo, long moduleId) {
         return find("id = ?1 and stagingRepository = ?2", moduleId, repo).firstResult();
     }

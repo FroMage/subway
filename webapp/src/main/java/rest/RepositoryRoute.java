@@ -1,7 +1,9 @@
 package rest;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 
 import io.vertx.ext.web.Router;
 import io.vertx.ext.web.RoutingContext;
@@ -50,6 +52,25 @@ public class RepositoryRoute {
 
         String contentType = guessContentType(relativePath);
         rc.response().putHeader("Content-Type", contentType);
+
+        if (snapshot) {
+            rc.response().putHeader("Cache-Control", "no-cache, must-revalidate");
+        } else {
+            rc.response().putHeader("Cache-Control", "public, max-age=31536000, immutable");
+        }
+
+        try {
+            FileTime lastModified = Files.getLastModifiedTime(file);
+            long epochSeconds = lastModified.toMillis() / 1000;
+            rc.response().putHeader("ETag", "\"" + Long.toHexString(epochSeconds) + "-"
+                    + Long.toHexString(Files.size(file)) + "\"");
+            rc.response().putHeader("Last-Modified",
+                    java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(
+                            java.time.ZonedDateTime.ofInstant(lastModified.toInstant(),
+                                    java.time.ZoneOffset.UTC)));
+        } catch (IOException ignored) {
+        }
+
         rc.response().sendFile(file.toString());
     }
 

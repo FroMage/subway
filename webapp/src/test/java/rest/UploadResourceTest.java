@@ -589,6 +589,35 @@ class UploadResourceTest {
         assertThat(commit.errors()).anyMatch(e -> e.contains("mixes snapshot and release"));
     }
 
+    @Test
+    void commitRejectsAlreadyPublishedReleaseVersion() throws Exception {
+        String releaseId1 = "rest-test-dupe-v1";
+        byte[] pomContent = validPom("io.quarkus.test", "dupe-check", "5.0", "pom");
+        String pomPath = "io/quarkus/test/dupe-check/5.0/dupe-check-5.0.pom";
+
+        List<ManifestEntry> manifest1 = new ArrayList<>();
+        List<UploadEntry> uploads1 = new ArrayList<>();
+        addSigned(pomPath, pomContent, manifest1, uploads1);
+
+        subwayClient.negotiate(releaseId1, manifest1);
+        subwayClient.upload(releaseId1, uploads1);
+        CommitResult commit1 = subwayClient.commit(releaseId1);
+        assertThat(commit1.success()).isTrue();
+
+        awaitPublished(releaseId1);
+
+        String releaseId2 = "rest-test-dupe-v2";
+        List<ManifestEntry> manifest2 = new ArrayList<>();
+        List<UploadEntry> uploads2 = new ArrayList<>();
+        addSigned(pomPath, pomContent, manifest2, uploads2);
+
+        subwayClient.negotiate(releaseId2, manifest2);
+        subwayClient.upload(releaseId2, uploads2);
+        CommitResult commit2 = subwayClient.commit(releaseId2);
+        assertThat(commit2.success()).isFalse();
+        assertThat(commit2.errors()).anyMatch(e -> e.contains("already been published"));
+    }
+
     // --- auth tests ---
 
     @Test
@@ -703,6 +732,10 @@ class UploadResourceTest {
         assertThat(pomResponse.body()).isEqualTo(pomContent);
         assertThat(pomResponse.headers().firstValue("Content-Type").orElse(""))
                 .contains("application/xml");
+        assertThat(pomResponse.headers().firstValue("Cache-Control").orElse(""))
+                .contains("immutable");
+        assertThat(pomResponse.headers().firstValue("ETag").orElse("")).isNotEmpty();
+        assertThat(pomResponse.headers().firstValue("Last-Modified").orElse("")).isNotEmpty();
 
         HttpResponse<String> metaResponse = httpClient.send(
                 HttpRequest.newBuilder()

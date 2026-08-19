@@ -15,6 +15,7 @@ import io.quarkus.vertx.ConsumeEvent;
 
 import jakarta.enterprise.event.Observes;
 
+import model.ModuleMetadata;
 import model.StagingFile;
 import model.StagingRepository;
 import model.StagingRepository.StagingStatus;
@@ -61,6 +62,34 @@ public class PublishService {
             });
 
             if (releaseId == null) {
+                return;
+            }
+
+            List<String> conflicts = QuarkusTransaction.requiringNew().call(() -> {
+                StagingRepository repo = StagingRepository.findById(repoId);
+                List<ModuleMetadata> modules = ModuleMetadata.findByRepository(repo);
+                List<String> dupes = new ArrayList<>();
+                for (ModuleMetadata m : modules) {
+                    if (m.version != null && m.version.endsWith("-SNAPSHOT")) {
+                        continue;
+                    }
+                    ModuleMetadata existing = ModuleMetadata.findPublishedByGav(
+                            m.groupId, m.artifactId, m.version);
+                    if (existing != null) {
+                        dupes.add(m.groupId + ":" + m.artifactId + ":" + m.version);
+                    }
+                }
+                return dupes;
+            });
+
+            if (!conflicts.isEmpty()) {
+                String msg = "Already published: " + String.join(", ", conflicts);
+                log.warnf("Publish rejected for %s: %s", releaseId, msg);
+                QuarkusTransaction.requiringNew().run(() -> {
+                    StagingRepository repo = StagingRepository.findById(repoId);
+                    repo.status = StagingStatus.FAILED;
+                    repo.errorsJson = "[\"" + msg.replace("\"", "'") + "\"]";
+                });
                 return;
             }
 

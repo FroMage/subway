@@ -173,6 +173,7 @@ public class MavenMetadataExtractor {
         }
 
         validateVersionConsistency(effectiveModels, errors);
+        validateAlreadyPublished(effectiveModels, errors);
         validateNamespaceOwnership(repo.user, effectiveModels, errors);
         validateFileOwnership(pomCache, allStagingPaths, errors);
         validateRequiredArtifacts(effectiveModels, allStagingPaths, errors);
@@ -247,6 +248,25 @@ public class MavenMetadataExtractor {
                     + snapshots.get(0) + (snapshots.size() > 1 ? " (+" + (snapshots.size() - 1) + " more)" : "")
                     + ". Releases: "
                     + releases.get(0) + (releases.size() > 1 ? " (+" + (releases.size() - 1) + " more)" : ""));
+        }
+    }
+
+    private static void validateAlreadyPublished(List<Model> models, List<String> errors) {
+        for (Model model : models) {
+            String groupId = model.getGroupId();
+            String artifactId = model.getArtifactId();
+            String version = model.getVersion();
+            if (groupId == null || artifactId == null || version == null) {
+                continue;
+            }
+            if (version.endsWith("-SNAPSHOT")) {
+                continue;
+            }
+            ModuleMetadata existing = ModuleMetadata.findPublishedByGav(groupId, artifactId, version);
+            if (existing != null) {
+                errors.add(groupId + ":" + artifactId + ":" + version
+                        + " has already been published and cannot be re-published");
+            }
         }
     }
 
