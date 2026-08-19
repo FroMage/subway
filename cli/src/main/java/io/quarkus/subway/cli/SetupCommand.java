@@ -196,15 +196,7 @@ public class SetupCommand implements Runnable {
         try {
             String fp = gpgFingerprint;
             if (fp == null) {
-                var fingerprints = GpgCommand.listSecretKeyFingerprints();
-                if (fingerprints.isEmpty()) {
-                    System.out.println("No GPG keys found in keyring. Skipping GPG setup.");
-                    System.out.println("  Generate one later with: gpg --gen-key");
-                    System.out.println("  Then register it with: subway gpg");
-                    return;
-                }
-                fp = fingerprints.get(0);
-                System.out.println("Auto-detected GPG key: " + fp);
+                fp = GpgCommand.detectGpgFingerprint();
             }
 
             fp = fp.strip().toUpperCase().replaceAll("\\s+", "");

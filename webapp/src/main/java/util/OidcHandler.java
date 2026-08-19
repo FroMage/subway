@@ -1,25 +1,27 @@
 package util;
 
+import java.net.URI;
 import java.time.LocalDateTime;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
-import jakarta.ws.rs.core.Response;
 
 import io.quarkiverse.renarde.oidc.RenardeOidcHandler;
 import io.quarkiverse.renarde.oidc.RenardeOidcSecurity;
 import io.quarkiverse.renarde.router.Router;
-import io.quarkiverse.renarde.util.RedirectException;
+import io.quarkiverse.renarde.security.RenardeSecurity;
 import model.User;
 import model.VerifiedEmail;
-import rest.ProtectedResource;
 
 @ApplicationScoped
 public class OidcHandler implements RenardeOidcHandler {
 
     @Inject
     RenardeOidcSecurity oidcSecurity;
+
+    @Inject
+    RenardeSecurity security;
 
     @Transactional
     @Override
@@ -48,8 +50,8 @@ public class OidcHandler implements RenardeOidcHandler {
         } else {
             user.lastLoginAt = LocalDateTime.now();
         }
-        throw new RedirectException(
-                Response.seeOther(Router.getAbsoluteURI(ProtectedResource::protectedPage)).build());
+        URI defaultTarget = Router.getAbsoluteURI(rest.ProtectedResource::protectedPage);
+        security.redirectAfterLogin(defaultTarget);
     }
 
     @Transactional
@@ -59,7 +61,7 @@ public class OidcHandler implements RenardeOidcHandler {
         if (user != null) {
             user.lastLoginAt = LocalDateTime.now();
         }
-        throw new RedirectException(
-                Response.seeOther(Router.getAbsoluteURI(ProtectedResource::protectedPage)).build());
+        URI defaultTarget = Router.getAbsoluteURI(rest.ProtectedResource::protectedPage);
+        security.redirectAfterLogin(defaultTarget);
     }
 }

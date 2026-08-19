@@ -1,9 +1,9 @@
 package io.quarkus.subway;
 
-import java.util.Map;
-
 import eu.maveniverse.maven.njord.shared.SessionConfig;
 
+import org.eclipse.aether.repository.AuthenticationContext;
+import org.eclipse.aether.repository.RemoteRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -45,9 +45,13 @@ public class SubwayPublisherConfig {
     }
 
     private static String getServerPassword(SessionConfig config) {
-        return config.serverConfiguration(SERVER_ID)
-                .map(m -> m.get("password"))
-                .orElse(null);
+        RemoteRepository repo = new RemoteRepository.Builder(SERVER_ID, "default", "https://dummy").build();
+        try (AuthenticationContext ctx = AuthenticationContext.forRepository(config.session(), repo)) {
+            if (ctx != null) {
+                return ctx.get(AuthenticationContext.PASSWORD);
+            }
+        }
+        return null;
     }
 
     private static String requireProperty(SessionConfig config, String key) {

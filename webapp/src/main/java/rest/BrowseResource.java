@@ -23,12 +23,15 @@ import jakarta.ws.rs.core.Response;
 import model.ModuleMetadata;
 import model.StagingFile;
 
+import org.jboss.logging.Logger;
 import org.jboss.resteasy.reactive.RestPath;
 
 import util.RepositoryStorage;
 
 @jakarta.ws.rs.Path("/browse")
 public class BrowseResource extends Controller {
+
+    private static final Logger log = Logger.getLogger(BrowseResource.class);
 
     @Inject
     RepositoryStorage storage;
@@ -192,8 +195,11 @@ public class BrowseResource extends Controller {
             if (Files.isRegularFile(file)) {
                 try {
                     content = Files.readString(file, StandardCharsets.UTF_8);
-                } catch (IOException ignored) {
+                } catch (IOException e) {
+                    log.warnf("Failed to read file for display: %s — %s", file, e.getMessage());
                 }
+            } else {
+                log.warnf("File not found on disk for display: %s (StagingFile exists with size %d)", file, sf.size);
             }
         }
 

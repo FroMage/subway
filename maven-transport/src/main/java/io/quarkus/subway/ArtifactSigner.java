@@ -53,18 +53,44 @@ class ArtifactSigner {
             log.debug("Loading GPG key from MAVEN_GPG_KEY environment variable");
             keyMaterial = envKey.getBytes();
             PGPSecretKey secretKey = extractSigningKey(keyMaterial);
-            char[] passphrase = loadPassphrase(describeKey(secretKey));
-            PGPPrivateKey privateKey = decryptKey(secretKey, passphrase);
-            return new ArtifactSigner(secretKey, privateKey);
+            int maxAttempts = 3;
+            for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+                char[] passphrase = loadPassphrase(describeKey(secretKey));
+                try {
+                    PGPPrivateKey privateKey = decryptKey(secretKey, passphrase);
+                    return new ArtifactSigner(secretKey, privateKey);
+                } catch (IOException e) {
+                    if (attempt < maxAttempts && isPassphraseError(e)) {
+                        System.err.println("Wrong passphrase. Please try again (" + (maxAttempts - attempt)
+                                + " attempt(s) remaining).");
+                    } else {
+                        throw e;
+                    }
+                }
+            }
+            throw new IOException("Failed to decrypt GPG key after " + maxAttempts + " attempts");
         }
 
         String keyId = findDefaultKeyId();
         String keyDesc = describeKeyId(keyId);
-        char[] passphrase = loadPassphrase(keyDesc);
-        keyMaterial = exportKey(keyId, passphrase);
-        PGPSecretKey secretKey = extractSigningKey(keyMaterial);
-        PGPPrivateKey privateKey = decryptKey(secretKey, passphrase);
-        return new ArtifactSigner(secretKey, privateKey);
+        int maxAttempts = 3;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            char[] passphrase = loadPassphrase(keyDesc);
+            try {
+                keyMaterial = exportKey(keyId, passphrase);
+                PGPSecretKey secretKey = extractSigningKey(keyMaterial);
+                PGPPrivateKey privateKey = decryptKey(secretKey, passphrase);
+                return new ArtifactSigner(secretKey, privateKey);
+            } catch (IOException e) {
+                if (attempt < maxAttempts && isPassphraseError(e)) {
+                    System.err.println("Wrong passphrase. Please try again (" + (maxAttempts - attempt)
+                            + " attempt(s) remaining).");
+                } else {
+                    throw e;
+                }
+            }
+        }
+        throw new IOException("Failed to unlock GPG key after " + maxAttempts + " attempts");
     }
 
     byte[] sign(byte[] content) throws IOException {
@@ -257,6 +283,15 @@ class ArtifactSigner {
         } catch (IOException e) {
             return new char[0];
         }
+    }
+
+    private static boolean isPassphraseError(IOException e) {
+        String msg = e.getMessage();
+        if (msg == null) return false;
+        String lower = msg.toLowerCase();
+        return lower.contains("passphrase") || lower.contains("bad passphrase")
+                || lower.contains("decrypt") || lower.contains("wrong passphrase")
+                || lower.contains("unusable secret key");
     }
 
     private static PGPPrivateKey decryptKey(PGPSecretKey secretKey, char[] passphrase) throws IOException {
