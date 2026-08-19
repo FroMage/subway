@@ -856,6 +856,53 @@ class UploadResourceTest {
         assertThat(viewResponse.body()).contains("browse-files");
     }
 
+    @Test
+    void browseSnapshotShowsDirectoryListing() throws Exception {
+        String releaseId = "rest-test-browse-snapshot";
+        byte[] pomContent = validPom("io.quarkus.test", "browse-snap", "1.0-SNAPSHOT", "pom");
+        String pomPath = "io/quarkus/test/browse-snap/1.0-SNAPSHOT/browse-snap-1.0-SNAPSHOT.pom";
+
+        List<ManifestEntry> manifest = new ArrayList<>();
+        List<UploadEntry> uploads = new ArrayList<>();
+        addSigned(pomPath, pomContent, manifest, uploads);
+
+        subwayClient.negotiate(releaseId, manifest);
+        subwayClient.upload(releaseId, uploads);
+        CommitResult commit = subwayClient.commit(releaseId);
+        assertThat(commit.success()).isTrue();
+
+        awaitPublished(releaseId);
+
+        HttpClient httpClient = HttpClient.newHttpClient();
+
+        HttpResponse<String> indexResponse = httpClient.send(
+                HttpRequest.newBuilder()
+                        .uri(URI.create("http://localhost:" + testPort + "/browse"))
+                        .GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(indexResponse.statusCode()).isEqualTo(200);
+        assertThat(indexResponse.body()).contains("browse-snap");
+
+        HttpResponse<String> moduleResponse = httpClient.send(
+                HttpRequest.newBuilder()
+                        .uri(URI.create("http://localhost:" + testPort
+                                + "/browse/snapshots/io/quarkus/test/browse-snap"))
+                        .GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(moduleResponse.statusCode()).isEqualTo(200);
+        assertThat(moduleResponse.body()).doesNotContain("This directory is empty");
+        assertThat(moduleResponse.body()).contains("1.0-SNAPSHOT");
+
+        HttpResponse<String> versionResponse = httpClient.send(
+                HttpRequest.newBuilder()
+                        .uri(URI.create("http://localhost:" + testPort
+                                + "/browse/snapshots/io/quarkus/test/browse-snap/1.0-SNAPSHOT"))
+                        .GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(versionResponse.statusCode()).isEqualTo(200);
+        assertThat(versionResponse.body()).contains("browse-snap-1.0-SNAPSHOT.pom");
+    }
+
     private void awaitPublished(String releaseId) throws InterruptedException {
         for (int i = 0; i < 50; i++) {
             StagingStatus status = QuarkusTransaction.requiringNew().call(() -> {

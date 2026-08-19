@@ -29,6 +29,9 @@ public class PATAuthFilter implements ContainerRequestFilter {
         if (!path.startsWith("/api/") && !path.startsWith("api/")) {
             return;
         }
+        if (path.startsWith("/api/device/") || path.startsWith("api/device/")) {
+            return;
+        }
 
         String auth = ctx.getHeaderString("Authorization");
         if (auth == null || !auth.startsWith("Bearer ")) {

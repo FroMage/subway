@@ -1,0 +1,30 @@
+{#include main}
+{#title}Authorize Device - Subway{/title}
+<h1>Authorize Device</h1>
+
+{#if success}
+<div class="alert alert-success">
+    {success}
+</div>
+{#else}
+
+{#if error}
+<div class="alert alert-danger">
+    {error}
+</div>
+{/if}
+
+<p>Enter the code shown in your terminal to authorize the CLI.</p>
+
+<form method="post" action="/device/approve">
+    <div class="mb-3" style="max-width: 300px;">
+        <label for="userCode" class="form-label">Device Code</label>
+        <input type="text" class="form-control form-control-lg text-center font-monospace"
+               id="userCode" name="userCode" value="{code ?: ''}"
+               placeholder="ABCD-1234" maxlength="9" autocomplete="off" autofocus>
+    </div>
+    <button type="submit" class="btn btn-primary">Approve</button>
+</form>
+
+{/if}
+{/include}

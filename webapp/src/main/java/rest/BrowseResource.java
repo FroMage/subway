@@ -143,17 +143,14 @@ public class BrowseResource extends Controller {
             return index();
         }
 
+        boolean snapshot = "snapshots".equals(repoType);
         String prefix = path.isEmpty() ? "" : path + "/";
-        List<StagingFile> files = StagingFile.findPublishedByPathPrefix(prefix);
+        List<StagingFile> files = StagingFile.findPublishedByPathPrefixAndType(prefix, snapshot);
 
         Set<String> seenDirs = new LinkedHashSet<>();
         List<FileEntry> entries = new ArrayList<>();
 
         for (StagingFile sf : files) {
-            if (!isCorrectRepo(sf, repoType)) {
-                continue;
-            }
-
             String relativePath = prefix.isEmpty() ? sf.path : sf.path.substring(prefix.length());
             int slashIndex = relativePath.indexOf('/');
             if (slashIndex >= 0) {
@@ -181,10 +178,8 @@ public class BrowseResource extends Controller {
             return index();
         }
 
-        List<StagingFile> matches = StagingFile.findPublishedByPath(filePath);
-        StagingFile sf = matches.stream()
-                .filter(f -> isCorrectRepo(f, repoType))
-                .findFirst().orElse(null);
+        boolean snapshot = "snapshots".equals(repoType);
+        StagingFile sf = StagingFile.findPublishedByPathAndType(filePath, snapshot);
         if (sf == null) {
             return index();
         }
@@ -193,7 +188,6 @@ public class BrowseResource extends Controller {
 
         String content = null;
         if (isTextFile(fileName) && sf.size < 1024 * 1024) {
-            boolean snapshot = "snapshots".equals(repoType);
             Path file = storage.getRepoRoot(snapshot).resolve(filePath);
             if (Files.isRegularFile(file)) {
                 try {
@@ -234,11 +228,6 @@ public class BrowseResource extends Controller {
         } catch (IOException e) {
             return Response.serverError().build();
         }
-    }
-
-    private static boolean isCorrectRepo(StagingFile sf, String repoType) {
-        boolean isSnapshot = sf.path.contains("-SNAPSHOT");
-        return "snapshots".equals(repoType) == isSnapshot;
     }
 
     private List<BreadcrumbEntry> buildBreadcrumbs(String path) {

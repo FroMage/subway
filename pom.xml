@@ -15,6 +15,7 @@
         <module>client</module>
         <module>maven-transport</module>
         <module>extension</module>
+        <module>cli</module>
         <module>webapp</module>
     </modules>
 

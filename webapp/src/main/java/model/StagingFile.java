@@ -48,8 +48,24 @@ public class StagingFile extends PanacheEntity {
                 StagingRepository.StagingStatus.PUBLISHED, prefix + "%").list();
     }
 
+    public static List<StagingFile> findPublishedByPathPrefixAndType(String prefix, boolean snapshot) {
+        String snapshotFilter = snapshot
+                ? "and stagingRepository in (select m.stagingRepository from ModuleMetadata m where m.version like '%-SNAPSHOT')"
+                : "and stagingRepository not in (select m.stagingRepository from ModuleMetadata m where m.version like '%-SNAPSHOT')";
+        return find("stagingRepository.status = ?1 and path like ?2 " + snapshotFilter + " order by path",
+                StagingRepository.StagingStatus.PUBLISHED, prefix + "%").list();
+    }
+
     public static List<StagingFile> findPublishedByPath(String path) {
         return find("stagingRepository.status = ?1 and path = ?2",
                 StagingRepository.StagingStatus.PUBLISHED, path).list();
+    }
+
+    public static StagingFile findPublishedByPathAndType(String path, boolean snapshot) {
+        String snapshotFilter = snapshot
+                ? "and stagingRepository in (select m.stagingRepository from ModuleMetadata m where m.version like '%-SNAPSHOT')"
+                : "and stagingRepository not in (select m.stagingRepository from ModuleMetadata m where m.version like '%-SNAPSHOT')";
+        return find("stagingRepository.status = ?1 and path = ?2 " + snapshotFilter,
+                StagingRepository.StagingStatus.PUBLISHED, path).firstResult();
     }
 }

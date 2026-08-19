@@ -333,6 +333,9 @@ public class UploadsResource extends ControllerWithUser<User> {
     }
 
     private static byte[] readBlob(Blob blob) {
+        if (blob == null) {
+            return null;
+        }
         try {
             return blob.getBytes(1, (int) blob.length());
         } catch (SQLException e) {
