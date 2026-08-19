@@ -97,7 +97,7 @@ Subway includes a command-line tool for authenticating with a Subway server. It 
 
 ```bash
 # Install (one-time)
-jbang app install subway@io.quarkus.subway:subway-cli:1.0.0-SNAPSHOT
+jbang app install --name subway io.quarkus.subway:subway-cli:1.0.0-SNAPSHOT
 
 # Now 'subway' is available as a command
 subway --help
@@ -105,11 +105,13 @@ subway --help
 
 If you don't have JBang, install it first: `curl -Ls https://sh.jbang.dev | bash -s - app setup`
 
-You can also run it without installing:
+You can also run it directly without installing:
 
 ```bash
-jbang subway@io.quarkus.subway:subway-cli:1.0.0-SNAPSHOT login --server https://subway.example.com
+jbang io.quarkus.subway:subway-cli:1.0.0-SNAPSHOT login --server https://subway.example.com
 ```
+
+JBang resolves the artifact and its dependencies from your local Maven repository and Maven Central. Build the CLI module first (`mvn install -f cli/`) so the artifact is available locally.
 
 ### `subway login`
 
