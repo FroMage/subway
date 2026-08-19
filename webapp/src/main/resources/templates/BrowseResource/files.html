@@ -1,0 +1,49 @@
+{#include main}
+{#title}Browse {repoType} - Subway{/title}
+<h1>Browse {repoType}</h1>
+
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="/browse">Repository</a></li>
+        <li class="breadcrumb-item{#if breadcrumbs.isEmpty} active{/if}">
+            {#if breadcrumbs.isEmpty}{repoType}{#else}<a href="/browse/{repoType}">{repoType}</a>{/if}
+        </li>
+        {#for crumb in breadcrumbs}
+        <li class="breadcrumb-item{#if !crumb_hasNext} active{/if}">
+            {#if crumb_hasNext}<a href="/browse/{repoType}/{crumb.path}">{crumb.name}</a>{#else}{crumb.name}{/if}
+        </li>
+        {/for}
+    </ol>
+</nav>
+
+{#if entries.isEmpty}
+<p class="text-muted">This directory is empty.</p>
+{#else}
+<table class="table table-sm table-hover" id="filesTable">
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Size</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        {#for entry in entries}
+        <tr>
+            {#if entry.directory}
+            <td><a href="/browse/{repoType}/{entry.fullPath}">{entry.name}/</a></td>
+            <td></td>
+            <td></td>
+            {#else}
+            <td><a href="/browse/{repoType}/{entry.viewable ? 'view/' : 'raw/'}{entry.fullPath}">{entry.name}</a></td>
+            <td>{entry.size.humanSize()}</td>
+            <td><a href="/browse/{repoType}/raw/{entry.fullPath}" class="btn btn-sm btn-outline-secondary">Download</a></td>
+            {/if}
+        </tr>
+        {/for}
+    </tbody>
+</table>
+{/if}
+
+<a href="/browse" class="btn btn-secondary mt-3">Back to repository</a>
+{/include}

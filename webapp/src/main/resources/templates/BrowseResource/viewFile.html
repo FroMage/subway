@@ -1,0 +1,41 @@
+{#include main}
+{#title}{fileName} - Subway{/title}
+
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="/browse">Repository</a></li>
+        <li class="breadcrumb-item"><a href="/browse/{repoType}">{repoType}</a></li>
+        {#for crumb in breadcrumbs}
+        <li class="breadcrumb-item{#if !crumb_hasNext} active{/if}">
+            {#if crumb_hasNext}<a href="/browse/{repoType}/{crumb.path}">{crumb.name}</a>{#else}{crumb.name}{/if}
+        </li>
+        {/for}
+    </ol>
+</nav>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h5 class="mb-0 d-inline">{fileName}</h5>
+        <span class="text-muted ms-2">{fileSize.humanSize()}</span>
+    </div>
+    <a href="/browse/{repoType}/raw/{filePath}" class="btn btn-sm btn-outline-secondary">Download</a>
+</div>
+
+{#if content}
+<div class="card">
+    <div class="card-body p-0">
+        <pre class="m-0 p-3" style="max-height: 80vh; overflow: auto;"><code>{content}</code></pre>
+    </div>
+</div>
+{#else}
+<div class="alert alert-secondary">
+    Binary file — cannot display in browser.
+</div>
+{/if}
+
+{#if parentPath.isEmpty}
+<a href="/browse/{repoType}" class="btn btn-secondary mt-3">Back to folder</a>
+{#else}
+<a href="/browse/{repoType}/{parentPath}" class="btn btn-secondary mt-3">Back to folder</a>
+{/if}
+{/include}
