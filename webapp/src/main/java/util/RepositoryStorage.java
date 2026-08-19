@@ -8,11 +8,20 @@ import java.nio.file.StandardCopyOption;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
+
+import io.quarkus.narayana.jta.QuarkusTransaction;
+import io.quarkus.runtime.LaunchMode;
+import io.quarkus.runtime.StartupEvent;
+
+import model.StagingRepository;
 
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
@@ -26,6 +35,42 @@ public class RepositoryStorage {
 
     @ConfigProperty(name = "subway.repo.dir", defaultValue = "${user.home}/.subway/repo")
     String repoDir;
+
+    void onStartup(@Observes StartupEvent ev) {
+        LaunchMode mode = LaunchMode.current();
+        if (mode != LaunchMode.DEVELOPMENT && mode != LaunchMode.TEST) {
+            return;
+        }
+        long published = QuarkusTransaction.requiringNew().call(() ->
+                StagingRepository.count("status", StagingRepository.StagingStatus.PUBLISHED));
+        if (published > 0) {
+            return;
+        }
+        Path root = Path.of(repoDir);
+        if (!Files.isDirectory(root)) {
+            return;
+        }
+        try {
+            deleteDirectoryContents(root);
+            log.info("Cleared stale repository directory (fresh DB in dev/test mode)");
+        } catch (IOException e) {
+            log.warn("Failed to clear stale repository directory", e);
+        }
+    }
+
+    private static void deleteDirectoryContents(Path dir) throws IOException {
+        try (Stream<Path> walk = Files.walk(dir)) {
+            walk.sorted(Comparator.reverseOrder())
+                    .filter(p -> !p.equals(dir))
+                    .forEach(p -> {
+                        try {
+                            Files.delete(p);
+                        } catch (IOException e) {
+                            throw new RuntimeException(e);
+                        }
+                    });
+        }
+    }
 
     public record FileEntry(String path, byte[] content) {
     }
