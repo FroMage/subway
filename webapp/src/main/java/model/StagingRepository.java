@@ -20,6 +20,9 @@ public class StagingRepository extends PanacheEntity {
 
     public enum StagingStatus {
         OPEN,
+        VALIDATED,
+        PUBLISHING,
+        PUBLISHED,
         DEPLOYED,
         FAILED
     }
@@ -51,5 +54,9 @@ public class StagingRepository extends PanacheEntity {
 
     public static StagingRepository findByReleaseId(String releaseId) {
         return find("releaseId", releaseId).firstResult();
+    }
+
+    public static List<StagingRepository> findByStatus(StagingStatus status) {
+        return find("status = ?1 order by deployedAt", status).list();
     }
 }

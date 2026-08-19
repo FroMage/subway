@@ -35,6 +35,7 @@ import model.User;
 import model.VerifiedEmail;
 import util.MavenMetadataExtractor;
 import util.PgpVerifier;
+import util.PublishService;
 
 import io.smallrye.common.annotation.Blocking;
 
@@ -51,6 +52,9 @@ public class UploadResource {
 
     @Inject
     MavenMetadataExtractor metadataExtractor;
+
+    @Inject
+    PublishService publishService;
 
     // --- v2: streaming protocol (negotiate → upload-async → commit) ---
 
@@ -159,13 +163,13 @@ public class UploadResource {
             try {
                 String releaseId = request.releaseId();
 
-                QuarkusTransaction.requiringNew().run(() -> {
+                long publishRepoId = QuarkusTransaction.requiringNew().call(() -> {
                     StagingRepository repo = StagingRepository.findByReleaseId(releaseId);
                     if (repo == null) {
                         emitter.emit(completeEvent(false,
                                 "No staging repository for release " + releaseId,
                                 List.of(), List.of()));
-                        return;
+                        return -1L;
                     }
 
                     List<StagingFile> files = StagingFile.findByRepository(repo);
@@ -183,7 +187,7 @@ public class UploadResource {
                         emitter.emit(completeEvent(false,
                                 "Missing " + missing.size() + " artifacts",
                                 missing, List.of()));
-                        return;
+                        return -1L;
                     }
 
                     MavenMetadataExtractor.ValidationProgress progress =
@@ -213,11 +217,12 @@ public class UploadResource {
                             repo.deployedAt.atZone(ZoneId.systemDefault()).toInstant()).toMillis() / 1000.0;
 
                     if (validation.success()) {
-                        repo.status = StagingStatus.DEPLOYED;
+                        repo.status = StagingStatus.VALIDATED;
                         String msg = String.format("v2 upload: %d files, %s in %.1fs",
                                 files.size(), humanReadableSize(totalBytes), seconds);
                         log.info(msg);
                         emitter.emit(completeEvent(true, msg, List.of(), List.of()));
+                        return repo.id;
                     } else {
                         repo.status = StagingStatus.FAILED;
                         repo.errorsJson = MavenMetadataExtractor.toErrorsJson(validation.errors());
@@ -225,8 +230,12 @@ public class UploadResource {
                                 validation.errors().size());
                         log.warnf("v2 commit failed for %s: %s", releaseId, msg);
                         emitter.emit(completeEvent(false, msg, List.of(), validation.errors()));
+                        return -1L;
                     }
                 });
+                if (publishRepoId > 0) {
+                    publishService.enqueue(publishRepoId);
+                }
             } catch (Exception e) {
                 emitter.emit(completeEvent(false, "Internal error: " + e.getMessage(),
                         List.of(), List.of()));

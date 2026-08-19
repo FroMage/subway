@@ -13,6 +13,8 @@ import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 import model.GpgKey;
 import model.Namespace;
+import model.StagingRepository;
+import model.StagingRepository.StagingStatus;
 import model.User;
 import model.VerifiedEmail;
 
@@ -38,6 +40,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import util.PATAuthService;
+import util.RepositoryStorage;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
@@ -47,6 +50,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.KeyPairGenerator;
 import java.security.Security;
 import java.time.LocalDateTime;
@@ -68,6 +73,9 @@ class UploadResourceTest {
 
     @Inject
     PATAuthService authService;
+
+    @Inject
+    RepositoryStorage repositoryStorage;
 
     private SubwayClient subwayClient;
     private String testToken;
@@ -609,5 +617,154 @@ class UploadResourceTest {
                     .isInstanceOf(UnauthorizedException.class)
                     .satisfies(e -> assertThat(((UnauthorizedException) e).statusCode()).isEqualTo(401));
         }
+    }
+
+    // --- publish pipeline tests ---
+
+    @Test
+    void publishWritesFilesToFilesystem() throws Exception {
+        String releaseId = "rest-test-publish-fs";
+        byte[] pomContent = validPom("io.quarkus.test", "publish-fs", "1.0", "pom");
+        String pomPath = "io/quarkus/test/publish-fs/1.0/publish-fs-1.0.pom";
+
+        List<ManifestEntry> manifest = new ArrayList<>();
+        List<UploadEntry> uploads = new ArrayList<>();
+        addSigned(pomPath, pomContent, manifest, uploads);
+
+        subwayClient.negotiate(releaseId, manifest);
+        subwayClient.upload(releaseId, uploads);
+        CommitResult commit = subwayClient.commit(releaseId);
+        assertThat(commit.success()).isTrue();
+
+        awaitPublished(releaseId);
+
+        Path repoRoot = repositoryStorage.getRepoRoot(false);
+        Path pomFile = repoRoot.resolve(pomPath);
+        assertThat(pomFile).exists();
+        assertThat(Files.readAllBytes(pomFile)).isEqualTo(pomContent);
+
+        Path ascFile = repoRoot.resolve(pomPath + ".asc");
+        assertThat(ascFile).exists();
+    }
+
+    @Test
+    void publishGeneratesMavenMetadata() throws Exception {
+        String releaseId = "rest-test-publish-metadata";
+        byte[] pomContent = validPom("io.quarkus.test", "publish-metadata", "2.5", "pom");
+        String pomPath = "io/quarkus/test/publish-metadata/2.5/publish-metadata-2.5.pom";
+
+        List<ManifestEntry> manifest = new ArrayList<>();
+        List<UploadEntry> uploads = new ArrayList<>();
+        addSigned(pomPath, pomContent, manifest, uploads);
+
+        subwayClient.negotiate(releaseId, manifest);
+        subwayClient.upload(releaseId, uploads);
+        CommitResult commit = subwayClient.commit(releaseId);
+        assertThat(commit.success()).isTrue();
+
+        awaitPublished(releaseId);
+
+        Path metadataFile = repositoryStorage.getRepoRoot(false)
+                .resolve("io/quarkus/test/publish-metadata/maven-metadata.xml");
+        assertThat(metadataFile).exists();
+        String metadata = Files.readString(metadataFile);
+        assertThat(metadata).contains("<groupId>io.quarkus.test</groupId>");
+        assertThat(metadata).contains("<artifactId>publish-metadata</artifactId>");
+        assertThat(metadata).contains("<version>2.5</version>");
+        assertThat(metadata).contains("<latest>2.5</latest>");
+        assertThat(metadata).contains("<release>2.5</release>");
+    }
+
+    @Test
+    void publishedFilesServedOverHttp() throws Exception {
+        String releaseId = "rest-test-publish-http";
+        byte[] pomContent = validPom("io.quarkus.test", "publish-http", "1.0", "pom");
+        String pomPath = "io/quarkus/test/publish-http/1.0/publish-http-1.0.pom";
+
+        List<ManifestEntry> manifest = new ArrayList<>();
+        List<UploadEntry> uploads = new ArrayList<>();
+        addSigned(pomPath, pomContent, manifest, uploads);
+
+        subwayClient.negotiate(releaseId, manifest);
+        subwayClient.upload(releaseId, uploads);
+        CommitResult commit = subwayClient.commit(releaseId);
+        assertThat(commit.success()).isTrue();
+
+        awaitPublished(releaseId);
+
+        HttpClient httpClient = HttpClient.newHttpClient();
+
+        HttpResponse<byte[]> pomResponse = httpClient.send(
+                HttpRequest.newBuilder()
+                        .uri(URI.create("http://localhost:" + testPort + "/repo/releases/" + pomPath))
+                        .GET().build(),
+                HttpResponse.BodyHandlers.ofByteArray());
+        assertThat(pomResponse.statusCode()).isEqualTo(200);
+        assertThat(pomResponse.body()).isEqualTo(pomContent);
+        assertThat(pomResponse.headers().firstValue("Content-Type").orElse(""))
+                .contains("application/xml");
+
+        HttpResponse<String> metaResponse = httpClient.send(
+                HttpRequest.newBuilder()
+                        .uri(URI.create("http://localhost:" + testPort
+                                + "/repo/releases/io/quarkus/test/publish-http/maven-metadata.xml"))
+                        .GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(metaResponse.statusCode()).isEqualTo(200);
+        assertThat(metaResponse.body()).contains("<artifactId>publish-http</artifactId>");
+
+        HttpResponse<String> notFoundResponse = httpClient.send(
+                HttpRequest.newBuilder()
+                        .uri(URI.create("http://localhost:" + testPort
+                                + "/repo/releases/no/such/file.pom"))
+                        .GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(notFoundResponse.statusCode()).isEqualTo(404);
+
+        HttpResponse<String> traversalResponse = httpClient.send(
+                HttpRequest.newBuilder()
+                        .uri(URI.create("http://localhost:" + testPort
+                                + "/repo/releases/../../../etc/passwd"))
+                        .GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(traversalResponse.statusCode()).isIn(400, 404);
+    }
+
+    @Test
+    void publishSetsPublishedStatus() throws Exception {
+        String releaseId = "rest-test-publish-status";
+        byte[] pomContent = validPom("io.quarkus.test", "publish-status", "1.0", "pom");
+        String pomPath = "io/quarkus/test/publish-status/1.0/publish-status-1.0.pom";
+
+        List<ManifestEntry> manifest = new ArrayList<>();
+        List<UploadEntry> uploads = new ArrayList<>();
+        addSigned(pomPath, pomContent, manifest, uploads);
+
+        subwayClient.negotiate(releaseId, manifest);
+        subwayClient.upload(releaseId, uploads);
+        CommitResult commit = subwayClient.commit(releaseId);
+        assertThat(commit.success()).isTrue();
+
+        awaitPublished(releaseId);
+
+        StagingStatus status = QuarkusTransaction.requiringNew().call(() -> {
+            StagingRepository repo = StagingRepository.findByReleaseId(releaseId);
+            return repo.status;
+        });
+        assertThat(status).isEqualTo(StagingStatus.PUBLISHED);
+    }
+
+    private void awaitPublished(String releaseId) throws InterruptedException {
+        for (int i = 0; i < 50; i++) {
+            StagingStatus status = QuarkusTransaction.requiringNew().call(() -> {
+                StagingRepository repo = StagingRepository.findByReleaseId(releaseId);
+                return repo != null ? repo.status : null;
+            });
+            if (status == StagingStatus.PUBLISHED || status == StagingStatus.FAILED) {
+                return;
+            }
+            Thread.sleep(100);
+        }
+        throw new AssertionError("Timed out waiting for publish of " + releaseId);
     }
 }
