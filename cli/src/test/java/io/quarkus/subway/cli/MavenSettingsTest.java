@@ -81,6 +81,35 @@ class MavenSettingsTest {
     }
 
     @Test
+    void writeProducesCleanIndentation() throws Exception {
+        Path settings = tempDir.resolve("settings.xml");
+        MavenSettings.writeServerPassword(settings, "subway", "sbwy_token");
+
+        String content = Files.readString(settings);
+        assertThat(content).doesNotContain("\n\n");
+        assertThat(content).contains("  <servers>\n    <server>\n      <id>subway</id>");
+    }
+
+    @Test
+    void writeCleansBloatedExistingFile() throws Exception {
+        Path settings = tempDir.resolve("settings.xml");
+        // Simulate the old bloated format with extra newlines
+        Files.writeString(settings,
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                        + "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.2.0\">\n"
+                        + "\n\n  <servers>\n\n\n    <server>\n\n\n"
+                        + "      <id>subway</id>\n\n\n"
+                        + "      <password>old</password>\n\n\n"
+                        + "    </server>\n\n\n  </servers>\n\n\n</settings>\n");
+
+        MavenSettings.writeServerPassword(settings, "subway", "new_token");
+
+        String content = Files.readString(settings);
+        assertThat(content).doesNotContain("\n\n");
+        assertThat(MavenSettings.readServerPassword(settings, "subway")).isEqualTo("new_token");
+    }
+
+    @Test
     void writeCreatesParentDirectories() throws Exception {
         Path settings = tempDir.resolve("sub/dir/settings.xml");
         MavenSettings.writeServerPassword(settings, "subway", "sbwy_token");

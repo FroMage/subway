@@ -91,6 +91,7 @@ public class MavenSettings {
     }
 
     private static String serialize(Document doc) throws Exception {
+        stripWhitespaceNodes(doc.getDocumentElement());
         TransformerFactory tf = TransformerFactory.newInstance();
         Transformer transformer = tf.newTransformer();
         transformer.setOutputProperty(OutputKeys.INDENT, "yes");
@@ -99,6 +100,18 @@ public class MavenSettings {
         StringWriter writer = new StringWriter();
         transformer.transform(new DOMSource(doc), new StreamResult(writer));
         return writer.toString();
+    }
+
+    private static void stripWhitespaceNodes(Node node) {
+        NodeList children = node.getChildNodes();
+        for (int i = children.getLength() - 1; i >= 0; i--) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.TEXT_NODE && child.getTextContent().isBlank()) {
+                node.removeChild(child);
+            } else if (child.getNodeType() == Node.ELEMENT_NODE) {
+                stripWhitespaceNodes(child);
+            }
+        }
     }
 
     private static Element findServer(Document doc, String serverId) {

@@ -69,7 +69,7 @@ public class DeviceResource {
             baseUri = baseUri.substring(0, baseUri.length() - 1);
         }
         String verificationUri = baseUri + "/device";
-        String verificationUriComplete = verificationUri + "?code=" + dc.userCode;
+        String verificationUriComplete = verificationUri + "/" + dc.userCode;
 
         return new CodeResponse(dc.deviceCode, dc.userCode,
                 verificationUri, verificationUriComplete,

@@ -12,11 +12,12 @@ import jakarta.transaction.Transactional;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 
+import jakarta.ws.rs.PathParam;
+
 import model.DeviceCode;
 import model.User;
 
 import org.jboss.resteasy.reactive.RestForm;
-import org.jboss.resteasy.reactive.RestQuery;
 
 import util.PATAuthService;
 
@@ -34,8 +35,13 @@ public class DevicePageResource extends ControllerWithUser<User> {
     }
 
     @Path("/")
-    public TemplateInstance device(@RestQuery String code) {
-        return Templates.device(getUser(), code, null, null);
+    public TemplateInstance device() {
+        return Templates.device(getUser(), null, null, null);
+    }
+
+    @Path("/{userCode}")
+    public TemplateInstance deviceWithCode(@PathParam("userCode") String userCode) {
+        return Templates.device(getUser(), userCode, null, null);
     }
 
     @POST

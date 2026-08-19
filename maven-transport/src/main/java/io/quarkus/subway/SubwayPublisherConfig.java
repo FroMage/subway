@@ -4,7 +4,12 @@ import java.util.Map;
 
 import eu.maveniverse.maven.njord.shared.SessionConfig;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 public class SubwayPublisherConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(SubwayPublisherConfig.class);
 
     private static final String KEY_PREFIX = "njord.publisher.subway.";
     private static final String SERVER_ID = "subway";
@@ -17,9 +22,17 @@ public class SubwayPublisherConfig {
 
         String propertyToken = getProperty(config, "token");
         if (propertyToken != null) {
+            log.debug("Subway: using token from njord.publisher.subway.token property");
             this.token = propertyToken;
         } else {
             this.token = getServerPassword(config);
+            if (this.token != null) {
+                log.debug("Subway: using token from settings.xml server '{}'", SERVER_ID);
+            } else {
+                log.warn("Subway: no token found. Set njord.publisher.subway.token or add a <server>"
+                        + " with <id>{}</id> to settings.xml. Run 'subway login' to set up authentication.",
+                        SERVER_ID);
+            }
         }
     }
 

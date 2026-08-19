@@ -7,6 +7,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -102,8 +103,20 @@ public class GpgCommand implements Runnable {
         List<String> fingerprints = listSecretKeyFingerprints();
         if (fingerprints.isEmpty()) {
             throw new IOException("No GPG secret keys found. Generate one with 'gpg --gen-key' "
-                    + "or specify a fingerprint: subway gpg --server=... FINGERPRINT");
+                    + "or specify a fingerprint: subway gpg FINGERPRINT");
         }
+
+        String defaultKey = readDefaultKeyFromGpgConf();
+        if (defaultKey != null) {
+            String defaultKeyUpper = defaultKey.toUpperCase();
+            for (String fp : fingerprints) {
+                if (fp.equals(defaultKeyUpper) || fp.endsWith(defaultKeyUpper)) {
+                    System.out.println("Using default GPG key from gpg.conf: " + fp);
+                    return fp;
+                }
+            }
+        }
+
         if (fingerprints.size() == 1) {
             System.out.println("Auto-detected GPG key: " + fingerprints.get(0));
             return fingerprints.get(0);
@@ -113,8 +126,31 @@ public class GpgCommand implements Runnable {
             System.out.println("  " + (i + 1) + ") " + fingerprints.get(i));
         }
         System.out.println("Using first key. To use a different key, specify it explicitly:");
-        System.out.println("  subway gpg --server=... " + fingerprints.get(1));
+        System.out.println("  subway gpg " + fingerprints.get(1));
         return fingerprints.get(0);
+    }
+
+    static String readDefaultKeyFromGpgConf() {
+        try {
+            Path gpgConf = Path.of(System.getProperty("user.home"), ".gnupg", "gpg.conf");
+            if (!Files.isRegularFile(gpgConf)) {
+                return null;
+            }
+            for (String line : Files.readAllLines(gpgConf)) {
+                String trimmed = line.strip();
+                if (trimmed.startsWith("#") || trimmed.isEmpty()) {
+                    continue;
+                }
+                if (trimmed.startsWith("default-key")) {
+                    String value = trimmed.substring("default-key".length()).strip();
+                    if (!value.isEmpty()) {
+                        return value.replaceAll("\\s+", "");
+                    }
+                }
+            }
+        } catch (IOException ignored) {
+        }
+        return null;
     }
 
     static List<String> listSecretKeyFingerprints() throws IOException {
