@@ -160,6 +160,53 @@ class AccountApiTest {
     }
 
     @Test
+    void mockDnsAndVerifyInDevMode() {
+        // Claim
+        String claimBody = given()
+                .header("Authorization", "Bearer " + token)
+                .contentType(ContentType.JSON)
+                .body("{\"groupId\":\"io.quarkus.mockdns\"}")
+                .post("/api/account/namespaces")
+                .then()
+                .statusCode(200)
+                .extract().body().asString();
+
+        assertThat(claimBody).contains("\"verified\":false");
+
+        // Mock DNS (works because we're in TEST mode)
+        given()
+                .header("Authorization", "Bearer " + token)
+                .contentType(ContentType.JSON)
+                .body("{\"groupId\":\"io.quarkus.mockdns\"}")
+                .post("/api/account/namespaces/mock-dns")
+                .then()
+                .statusCode(200);
+
+        // Verify succeeds now
+        String verifyBody = given()
+                .header("Authorization", "Bearer " + token)
+                .contentType(ContentType.JSON)
+                .body("{\"groupId\":\"io.quarkus.mockdns\"}")
+                .post("/api/account/namespaces/verify")
+                .then()
+                .statusCode(200)
+                .extract().body().asString();
+
+        assertThat(verifyBody).contains("\"verified\":true");
+    }
+
+    @Test
+    void mockDnsRejectsUnownedNamespace() {
+        given()
+                .header("Authorization", "Bearer " + token)
+                .contentType(ContentType.JSON)
+                .body("{\"groupId\":\"io.quarkus.notmine\"}")
+                .post("/api/account/namespaces/mock-dns")
+                .then()
+                .statusCode(404);
+    }
+
+    @Test
     void apiRequiresAuth() {
         given()
                 .contentType(ContentType.JSON)

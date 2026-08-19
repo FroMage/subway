@@ -20,7 +20,7 @@ import picocli.CommandLine.Parameters;
 @Command(name = "gpg", description = "Register a GPG key with the Subway server")
 public class GpgCommand implements Runnable {
 
-    @Option(names = "--server", required = true, description = "Subway server URL")
+    @Option(names = "--server", description = "Subway server URL (uses saved server if omitted)")
     String server;
 
     @Option(names = "--server-id", defaultValue = "subway", description = "Maven server ID for token lookup (default: subway)")
@@ -69,7 +69,9 @@ public class GpgCommand implements Runnable {
         fp = fp.strip().toUpperCase().replaceAll("\\s+", "");
         System.out.println("Registering GPG key: " + fp);
 
-        String baseUrl = server.endsWith("/") ? server.substring(0, server.length() - 1) : server;
+        String resolvedServer = LoginCommand.resolveServer(server);
+        String baseUrl = resolvedServer.endsWith("/")
+                ? resolvedServer.substring(0, resolvedServer.length() - 1) : resolvedServer;
         String body = "{\"fingerprint\":\"" + fp + "\"}";
 
         HttpResponse<String> response = httpClient.send(

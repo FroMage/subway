@@ -16,7 +16,7 @@ import picocli.CommandLine.Option;
 @Command(name = "login", description = "Authenticate with a Subway server")
 public class LoginCommand implements Runnable {
 
-    @Option(names = "--server", required = true, description = "Subway server URL")
+    @Option(names = "--server", description = "Subway server URL (saved after first login)")
     String server;
 
     @Option(names = "--replace", description = "Replace existing token")
@@ -57,6 +57,8 @@ public class LoginCommand implements Runnable {
             httpClient = HttpClient.newHttpClient();
         }
 
+        String resolvedServer = resolveServer(server);
+
         String existingToken = MavenSettings.readServerPassword(settingsPath, serverId);
         if (existingToken != null && !replace) {
             System.err.println("A token for server '" + serverId + "' already exists in " + settingsPath);
@@ -64,7 +66,8 @@ public class LoginCommand implements Runnable {
             return;
         }
 
-        String baseUrl = server.endsWith("/") ? server.substring(0, server.length() - 1) : server;
+        String baseUrl = resolvedServer.endsWith("/")
+                ? resolvedServer.substring(0, resolvedServer.length() - 1) : resolvedServer;
 
         String codeBody = "{\"tokenName\":\"" + escapeJson(tokenName) + "\"}";
         HttpResponse<String> codeResponse = httpClient.send(
@@ -132,6 +135,7 @@ public class LoginCommand implements Runnable {
                 System.out.println();
 
                 MavenSettings.writeServerPassword(settingsPath, serverId, accessToken);
+                SubwayConfig.saveServer(baseUrl);
                 System.out.println("Token saved to " + settingsPath + " (server: " + serverId + ")");
                 return;
             }
@@ -170,6 +174,17 @@ public class LoginCommand implements Runnable {
         }
         if (end == start) return defaultValue;
         return Integer.parseInt(json.substring(start, end));
+    }
+
+    static String resolveServer(String explicit) throws IOException {
+        if (explicit != null && !explicit.isBlank()) {
+            return explicit;
+        }
+        String saved = SubwayConfig.getServer();
+        if (saved != null) {
+            return saved;
+        }
+        throw new IOException("No server specified. Use --server or run 'subway login --server=...' first.");
     }
 
     private static String escapeJson(String s) {

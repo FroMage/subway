@@ -24,7 +24,7 @@ public class NamespaceCommand implements Runnable {
     @Command(name = "claim", description = "Claim a group ID namespace")
     static class Claim implements Runnable {
 
-        @Option(names = "--server", required = true, description = "Subway server URL")
+        @Option(names = "--server", description = "Subway server URL (uses saved server if omitted)")
         String server;
 
         @Option(names = "--server-id", defaultValue = "subway", description = "Maven server ID for token lookup (default: subway)")
@@ -65,7 +65,9 @@ public class NamespaceCommand implements Runnable {
                         + ". Run 'subway login' first.");
             }
 
-            String baseUrl = server.endsWith("/") ? server.substring(0, server.length() - 1) : server;
+            String resolvedServer = LoginCommand.resolveServer(server);
+            String baseUrl = resolvedServer.endsWith("/")
+                    ? resolvedServer.substring(0, resolvedServer.length() - 1) : resolvedServer;
             String body = "{\"groupId\":\"" + groupId.strip() + "\"}";
 
             HttpResponse<String> response = httpClient.send(
@@ -91,7 +93,7 @@ public class NamespaceCommand implements Runnable {
                     System.out.println();
                     System.out.println("  subway-verification=" + verificationToken);
                     System.out.println();
-                    System.out.println("Then run: subway namespace verify --server=" + baseUrl + " " + groupId);
+                    System.out.println("Then run: subway namespace verify " + groupId);
                 }
             } else {
                 String error = LoginCommand.extractJsonString(response.body(), "error");
@@ -106,7 +108,7 @@ public class NamespaceCommand implements Runnable {
     @Command(name = "verify", description = "Verify a claimed namespace via DNS")
     static class Verify implements Runnable {
 
-        @Option(names = "--server", required = true, description = "Subway server URL")
+        @Option(names = "--server", description = "Subway server URL (uses saved server if omitted)")
         String server;
 
         @Option(names = "--server-id", defaultValue = "subway", description = "Maven server ID for token lookup (default: subway)")
@@ -147,7 +149,9 @@ public class NamespaceCommand implements Runnable {
                         + ". Run 'subway login' first.");
             }
 
-            String baseUrl = server.endsWith("/") ? server.substring(0, server.length() - 1) : server;
+            String resolvedServer = LoginCommand.resolveServer(server);
+            String baseUrl = resolvedServer.endsWith("/")
+                    ? resolvedServer.substring(0, resolvedServer.length() - 1) : resolvedServer;
             String body = "{\"groupId\":\"" + groupId.strip() + "\"}";
 
             HttpResponse<String> response = httpClient.send(
@@ -174,7 +178,7 @@ public class NamespaceCommand implements Runnable {
     @Command(name = "list", description = "List your claimed namespaces")
     static class List implements Runnable {
 
-        @Option(names = "--server", required = true, description = "Subway server URL")
+        @Option(names = "--server", description = "Subway server URL (uses saved server if omitted)")
         String server;
 
         @Option(names = "--server-id", defaultValue = "subway", description = "Maven server ID for token lookup (default: subway)")
@@ -212,7 +216,9 @@ public class NamespaceCommand implements Runnable {
                         + ". Run 'subway login' first.");
             }
 
-            String baseUrl = server.endsWith("/") ? server.substring(0, server.length() - 1) : server;
+            String resolvedServer = LoginCommand.resolveServer(server);
+            String baseUrl = resolvedServer.endsWith("/")
+                    ? resolvedServer.substring(0, resolvedServer.length() - 1) : resolvedServer;
 
             HttpResponse<String> response = httpClient.send(
                     HttpRequest.newBuilder()

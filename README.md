@@ -105,6 +105,30 @@ subway --help
 
 If you don't have JBang, install it first: `curl -Ls https://sh.jbang.dev | bash -s - app setup`
 
+### `subway setup`
+
+One-command project setup. Runs login, GPG registration, project configuration, and namespace claiming in sequence. Skips any step that's already done.
+
+```bash
+# From your project root (where pom.xml is):
+subway setup --server http://localhost:8080
+```
+
+What it does:
+
+1. **Login** — If no token exists in `~/.m2/settings.xml`, runs the device login flow
+2. **GPG** — Auto-detects your GPG key and registers it (skips if no GPG keyring)
+3. **Project config** — Creates `.mvn/extensions.xml` and `.mvn/maven.config` with the Subway/Njord settings
+4. **Namespace** — Reads the groupId from `pom.xml` and claims it. In DEV/TEST mode, also mocks DNS and verifies automatically
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--server` | *(saved)* | Subway server URL (required on first run, saved for later) |
+| `--server-id` | `subway` | Maven server ID |
+| `--token-name` | `MVN` | Name for the token |
+| `--no-browser` | `false` | Don't open the browser automatically |
+| `--gpg-fingerprint` | *(auto-detect)* | GPG key fingerprint |
+
 You can also run it directly without installing:
 
 ```bash
@@ -125,7 +149,9 @@ The command will:
 1. Request a device code from the server
 2. Open your browser to the approval page (or print the URL if `--no-browser` is set)
 3. Display a short code (e.g. `ABCD-1234`) to enter in the browser
-4. Poll until you approve, then save the token
+4. Poll until you approve, then save the token and server URL
+
+The server URL is saved to `~/.config/subway/config.properties` so subsequent commands (`subway gpg`, `subway namespace`, etc.) don't need `--server`.
 
 Once complete, your `~/.m2/settings.xml` will contain:
 
@@ -144,7 +170,7 @@ This is the same format used by Maven Central tokens. The `<id>` matches the ser
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--server` | *(required)* | Subway server URL |
+| `--server` | *(saved)* | Subway server URL (required on first login, saved for later) |
 | `--server-id` | `subway` | Maven `<server><id>` to store the token under |
 | `--token-name` | `MVN` | Name for the token (visible in the web UI) |
 | `--replace` | `false` | Replace an existing token |
@@ -168,19 +194,21 @@ subway login --server https://subway.example.com --no-browser
 
 ### `subway gpg`
 
-Registers a GPG public key with the server. The key must be published to a public keyserver first (`gpg --send-keys`). The server fetches the key by fingerprint.
+Registers a GPG public key with the server. The key must be published to [keys.openpgp.org](https://keys.openpgp.org/upload) first — upload your key there and verify your email address. Do **not** use `gpg --send-keys` as it strips email addresses from the key. The server fetches the key by fingerprint.
+
+Re-registering the same key refreshes it from the keyserver (useful after updating expiry or adding UIDs).
 
 ```bash
 # Auto-detect from your GPG keyring (uses default key, or first available)
-subway gpg --server https://subway.example.com
+subway gpg
 
 # Register a specific key by fingerprint
-subway gpg --server https://subway.example.com 1A2B3C4D5E6F7A8B9C0D1E2F3A4B5C6D7E8F9A0B
+subway gpg 1A2B3C4D5E6F7A8B9C0D1E2F3A4B5C6D7E8F9A0B
 ```
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--server` | *(required)* | Subway server URL |
+| `--server` | *(saved)* | Subway server URL (uses saved server from `subway login` if omitted) |
 | `--server-id` | `subway` | Maven server ID for token lookup |
 | `FINGERPRINT` | *(auto-detect)* | GPG key fingerprint (positional argument) |
 
@@ -190,16 +218,16 @@ Claims and verifies group ID namespaces. Verification uses DNS TXT records — t
 
 ```bash
 # Claim a namespace
-subway namespace claim --server https://subway.example.com io.quarkus
+subway namespace claim io.quarkus
 
 # The server responds with a DNS TXT record to add:
 #   Add to quarkus.io: subway-verification=a1b2c3d4e5f6g7h8
 
 # After adding the DNS record, verify:
-subway namespace verify --server https://subway.example.com io.quarkus
+subway namespace verify io.quarkus
 
 # List your namespaces
-subway namespace list --server https://subway.example.com
+subway namespace list
 ```
 
 | Subcommand | Description |

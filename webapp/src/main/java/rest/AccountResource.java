@@ -129,13 +129,6 @@ public class AccountResource extends ControllerWithUser<User> {
             return;
         }
 
-        GpgKey existing = GpgKey.findByUserAndFingerprint(getUser(), trimmed);
-        if (existing != null) {
-            flash("gpgError", "This key is already registered (fingerprint: " + trimmed + ")");
-            security();
-            return;
-        }
-
         try {
             String armoredKey = PgpVerifier.fetchKeyFromKeyserver(trimmed);
             if (armoredKey == null) {
@@ -147,16 +140,24 @@ public class AccountResource extends ControllerWithUser<User> {
 
             PgpVerifier.ParsedKey parsed = PgpVerifier.parsePublicKey(armoredKey);
 
-            GpgKey gpgKey = new GpgKey();
-            gpgKey.user = getUser();
-            gpgKey.fingerprint = parsed.fingerprint();
-            gpgKey.keyId = parsed.keyId();
-            gpgKey.publicKeyArmored = armoredKey;
-            gpgKey.createdAt = LocalDateTime.now();
-            gpgKey.persist();
+            GpgKey existing = GpgKey.findByUserAndFingerprint(getUser(), parsed.fingerprint());
+            if (existing != null) {
+                existing.keyId = parsed.keyId();
+                existing.publicKeyArmored = armoredKey;
+                flash("gpgSuccess", "GPG key refreshed: " + parsed.fingerprint());
+                log.infof("GPG key refreshed for user %s: %s", getUser().email, parsed.fingerprint());
+            } else {
+                GpgKey gpgKey = new GpgKey();
+                gpgKey.user = getUser();
+                gpgKey.fingerprint = parsed.fingerprint();
+                gpgKey.keyId = parsed.keyId();
+                gpgKey.publicKeyArmored = armoredKey;
+                gpgKey.createdAt = LocalDateTime.now();
+                gpgKey.persist();
 
-            flash("gpgSuccess", "GPG key added: " + parsed.fingerprint());
-            log.infof("GPG key added for user %s: %s", getUser().email, parsed.fingerprint());
+                flash("gpgSuccess", "GPG key added: " + parsed.fingerprint());
+                log.infof("GPG key added for user %s: %s", getUser().email, parsed.fingerprint());
+            }
         } catch (Exception e) {
             flash("gpgError", "Failed to process key: " + e.getMessage());
             log.warnf("Failed to add GPG key for user %s with fingerprint %s: %s",

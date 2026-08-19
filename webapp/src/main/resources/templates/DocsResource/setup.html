@@ -158,6 +158,16 @@ njord.publisher.subway.serverTarget=localhost:8080</code></pre>
 <div class="card mb-4">
     <div class="card-header"><h5 class="mb-0">5. Authenticate</h5></div>
     <div class="card-body">
+        <p><strong>Option A: Subway CLI (recommended)</strong></p>
+        <p>Install the CLI via <a href="https://www.jbang.dev">JBang</a>, then log in:</p>
+        <div class="code-block">
+            <pre><code>jbang app install --name subway io.quarkus.subway:subway-cli:1.0.0-SNAPSHOT
+subway login --server http://localhost:8080</code></pre>
+            <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
+        </div>
+        <p>This opens your browser, you approve the login, and the token is saved to <code>~/.m2/settings.xml</code> automatically. The server URL is also saved so subsequent commands don't need <code>--server</code>.</p>
+
+        <p class="mt-3"><strong>Option B: Manual token</strong></p>
         <p>Create a Personal Access Token from <a href="{uri:AccountResource.security()}">Account &gt; Security Settings</a>, then add it to <code>~/.m2/settings.xml</code>:</p>
         <div class="code-block">
             <pre><code>&lt;settings&gt;

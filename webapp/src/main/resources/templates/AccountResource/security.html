@@ -302,7 +302,14 @@
                     <li>Upload your key via the <a href="https://keys.openpgp.org/upload" target="_blank">keys.openpgp.org upload form</a> and <strong>verify at least one email address</strong> when prompted.
                         <p class="text-muted mt-1 mb-1"><strong>Important:</strong> Do not use <code>gpg --send-keys</code> — <code>keys.openpgp.org</code> strips email identities from keys uploaded via the command line. You must use the web upload form so that you can verify your email, which makes the identity visible on the key. Subway needs this to confirm you own the key.</p>
                     </li>
-                    <li>Enter the 40-character fingerprint above. Subway will fetch your key from <code>keys.openpgp.org</code> automatically.</li>
+                    <li>Register the key — either enter the fingerprint above, or use the CLI:
+                        <div class="d-flex align-items-start gap-2 mt-1 mb-1">
+                            <pre class="bg-dark text-light p-2 rounded flex-grow-1 mb-0"><code>subway gpg</code></pre>
+                            <button type="button" class="btn btn-sm btn-outline-secondary mt-1"
+                                    onclick="navigator.clipboard.writeText('subway gpg').then(() => { const b = this; b.textContent = 'Copied!'; setTimeout(() => b.textContent = 'Copy', 2000); })">Copy</button>
+                        </div>
+                        <p class="text-muted mt-1 mb-1">The CLI auto-detects your key from the GPG keyring. Subway fetches the public key from <code>keys.openpgp.org</code> automatically. Re-registering the same key refreshes it from the keyserver.</p>
+                    </li>
                     <li>Verify the same email here in Subway (in the <em>Verified Email Addresses</em> section above, or click the <em>verify</em> button next to the email in the key listing below).</li>
                     <li>Configure Maven to sign artifacts — see <a href="{uri:DocsResource.validation()}">Validation Requirements</a> for full plugin configuration.</li>
                 </ol>

@@ -73,21 +73,25 @@ public class AccountApiResource {
                     .build();
         }
 
-        GpgKey existing = GpgKey.findByUserAndFingerprint(user, trimmed);
-        if (existing != null) {
-            return Response.ok(new GpgKeyResponse(existing.fingerprint, existing.keyId)).build();
-        }
-
         try {
             String armoredKey = PgpVerifier.fetchKeyFromKeyserver(trimmed);
             if (armoredKey == null) {
                 return Response.status(400)
                         .entity(new ErrorBody("Key not found on any public keyserver. "
-                                + "Publish your key first (gpg --send-keys " + trimmed + ")."))
+                                + "Upload your key at https://keys.openpgp.org/upload "
+                                + "and verify your email address."))
                         .build();
             }
 
             PgpVerifier.ParsedKey parsed = PgpVerifier.parsePublicKey(armoredKey);
+
+            GpgKey existing = GpgKey.findByUserAndFingerprint(user, parsed.fingerprint());
+            if (existing != null) {
+                existing.keyId = parsed.keyId();
+                existing.publicKeyArmored = armoredKey;
+                log.infof("GPG key refreshed via API for user %s: %s", user.email, parsed.fingerprint());
+                return Response.ok(new GpgKeyResponse(parsed.fingerprint(), parsed.keyId())).build();
+            }
 
             GpgKey gpgKey = new GpgKey();
             gpgKey.user = user;
@@ -194,6 +198,42 @@ public class AccountApiResource {
                 .entity(new ErrorBody("DNS TXT record not found. Add a TXT record to "
                         + ns.domain + " with value: subway-verification=" + ns.verificationToken))
                 .build();
+    }
+
+    public record MockDnsRequest(String groupId) {
+    }
+
+    @POST
+    @Path("/namespaces/mock-dns")
+    @Transactional
+    public Response mockNamespaceDns(MockDnsRequest request) {
+        if (!dnsVerifier.isMockEnabled()) {
+            return Response.status(403)
+                    .entity(new ErrorBody("Mock DNS is only available in DEV/TEST mode"))
+                    .build();
+        }
+        User user = routingContext.get("authenticatedUser");
+
+        if (request.groupId() == null || request.groupId().isBlank()) {
+            return Response.status(400).entity(new ErrorBody("Group ID is required")).build();
+        }
+
+        String trimmed = request.groupId().strip().toLowerCase();
+        Namespace ns = Namespace.findByGroupId(trimmed);
+        if (ns == null || !ns.user.id.equals(user.id)) {
+            return Response.status(404)
+                    .entity(new ErrorBody("Namespace not found or not owned by you"))
+                    .build();
+        }
+
+        if (ns.verified) {
+            return Response.ok(new NamespaceResponse(ns.groupId, ns.domain,
+                    ns.verificationToken, true)).build();
+        }
+
+        dnsVerifier.addMockTxtRecord(ns.domain, "subway-verification=" + ns.verificationToken);
+        return Response.ok(new NamespaceResponse(ns.groupId, ns.domain,
+                ns.verificationToken, false)).build();
     }
 
     @GET
