@@ -61,7 +61,7 @@ See `benchmarks.txt` for upload strategy comparisons and resilience testing deta
 ```
 maven-subway/
 ├── client/                Standalone upload client (Vert.x, no Maven dependency)
-├── cli/                   JBang-compatible CLI (subway login)
+├── cli/                   JBang-compatible CLI (login, gpg, namespace)
 ├── maven-transport/       Njord publisher plugin ("subway")
 ├── extension/             Maven core extension bundling Njord + Subway
 └── webapp/                Quarkus Renarde web app — upload server
@@ -89,7 +89,7 @@ A [Njord](https://github.com/maveniverse/njord) publisher that plugs into the ex
 
 ## CLI
 
-Subway includes a command-line tool for authenticating with a Subway server. It uses the OAuth 2.0 Device Authorization flow — the CLI opens your browser, you log in and approve, and the token is saved to your Maven `settings.xml` automatically.
+Subway includes a command-line tool for server setup: authentication, GPG key registration, and namespace claiming.
 
 ### Installing with JBang
 
@@ -165,6 +165,48 @@ subway login --server https://subway.example.com --replace
 # CI/headless — print the URL instead of opening a browser
 subway login --server https://subway.example.com --no-browser
 ```
+
+### `subway gpg`
+
+Registers a GPG public key with the server. The key must be published to a public keyserver first (`gpg --send-keys`). The server fetches the key by fingerprint.
+
+```bash
+# Auto-detect from your GPG keyring (uses default key, or first available)
+subway gpg --server https://subway.example.com
+
+# Register a specific key by fingerprint
+subway gpg --server https://subway.example.com 1A2B3C4D5E6F7A8B9C0D1E2F3A4B5C6D7E8F9A0B
+```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--server` | *(required)* | Subway server URL |
+| `--server-id` | `subway` | Maven server ID for token lookup |
+| `FINGERPRINT` | *(auto-detect)* | GPG key fingerprint (positional argument) |
+
+### `subway namespace`
+
+Claims and verifies group ID namespaces. Verification uses DNS TXT records — the same model as Maven Central.
+
+```bash
+# Claim a namespace
+subway namespace claim --server https://subway.example.com io.quarkus
+
+# The server responds with a DNS TXT record to add:
+#   Add to quarkus.io: subway-verification=a1b2c3d4e5f6g7h8
+
+# After adding the DNS record, verify:
+subway namespace verify --server https://subway.example.com io.quarkus
+
+# List your namespaces
+subway namespace list --server https://subway.example.com
+```
+
+| Subcommand | Description |
+|------------|-------------|
+| `claim GROUP_ID` | Claim a namespace and get the DNS verification token |
+| `verify GROUP_ID` | Check the DNS TXT record and mark as verified |
+| `list` | List all your namespaces with verification status |
 
 ## Configuring a Project to Use Subway
 
