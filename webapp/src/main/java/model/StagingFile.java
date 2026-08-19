@@ -42,4 +42,14 @@ public class StagingFile extends PanacheEntity {
     public static long countReceivedByRepository(StagingRepository repo) {
         return count("stagingRepository = ?1 and receivedAt is not null", repo);
     }
+
+    public static List<StagingFile> findPublishedByPathPrefix(String prefix) {
+        return find("stagingRepository.status = ?1 and path like ?2 order by path",
+                StagingRepository.StagingStatus.PUBLISHED, prefix + "%").list();
+    }
+
+    public static List<StagingFile> findPublishedByPath(String path) {
+        return find("stagingRepository.status = ?1 and path = ?2",
+                StagingRepository.StagingStatus.PUBLISHED, path).list();
+    }
 }

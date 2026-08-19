@@ -6,15 +6,22 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.stream.Stream;
+import java.util.Map;
+import java.util.Set;
 
 import io.quarkiverse.renarde.Controller;
 import io.quarkus.qute.CheckedTemplate;
 import io.quarkus.qute.TemplateInstance;
 
 import jakarta.inject.Inject;
+import jakarta.transaction.Transactional;
 import jakarta.ws.rs.core.Response;
+
+import model.ModuleMetadata;
+import model.StagingFile;
 
 import org.jboss.resteasy.reactive.RestPath;
 
@@ -51,38 +58,72 @@ public class BrowseResource extends Controller {
     }
 
     @jakarta.ws.rs.Path("/")
+    @Transactional
     public TemplateInstance index() {
-        List<ModuleInfo> releaseModules = scanModules(storage.getRepoRoot(false));
-        List<ModuleInfo> snapshotModules = scanModules(storage.getRepoRoot(true));
+        List<ModuleMetadata> published = ModuleMetadata.findPublished();
+
+        Map<String, ModuleInfo> releaseMap = new LinkedHashMap<>();
+        Map<String, ModuleInfo> snapshotMap = new LinkedHashMap<>();
+
+        for (ModuleMetadata m : published) {
+            boolean snapshot = m.version != null && m.version.endsWith("-SNAPSHOT");
+            Map<String, ModuleInfo> map = snapshot ? snapshotMap : releaseMap;
+            String key = m.groupId + ":" + m.artifactId;
+            ModuleInfo existing = map.get(key);
+            String path = m.groupId.replace('.', '/') + "/" + m.artifactId;
+
+            if (existing == null) {
+                List<String> versions = new ArrayList<>();
+                versions.add(m.version);
+                map.put(key, new ModuleInfo(m.groupId, m.artifactId, m.version,
+                        snapshot ? null : m.version, versions, path));
+            } else {
+                existing.versions().add(m.version);
+                String latest = m.version;
+                String release = snapshot ? existing.releaseVersion()
+                        : (existing.releaseVersion() == null ? m.version : m.version);
+                map.put(key, new ModuleInfo(m.groupId, m.artifactId, latest,
+                        release, existing.versions(), path));
+            }
+        }
+
+        List<ModuleInfo> releaseModules = new ArrayList<>(releaseMap.values());
+        List<ModuleInfo> snapshotModules = new ArrayList<>(snapshotMap.values());
         return Templates.index(releaseModules, snapshotModules);
     }
 
     @jakarta.ws.rs.Path("/releases")
+    @Transactional
     public TemplateInstance releasesRoot() {
         return browseDir("releases", "");
     }
 
     @jakarta.ws.rs.Path("/releases/{path:.+}")
+    @Transactional
     public TemplateInstance browseReleases(@RestPath String path) {
         return browseDir("releases", path);
     }
 
     @jakarta.ws.rs.Path("/snapshots")
+    @Transactional
     public TemplateInstance snapshotsRoot() {
         return browseDir("snapshots", "");
     }
 
     @jakarta.ws.rs.Path("/snapshots/{path:.+}")
+    @Transactional
     public TemplateInstance browseSnapshots(@RestPath String path) {
         return browseDir("snapshots", path);
     }
 
     @jakarta.ws.rs.Path("/releases/view/{filePath:.+}")
+    @Transactional
     public TemplateInstance viewReleaseFile(@RestPath String filePath) {
         return viewFileInternal("releases", filePath);
     }
 
     @jakarta.ws.rs.Path("/snapshots/view/{filePath:.+}")
+    @Transactional
     public TemplateInstance viewSnapshotFile(@RestPath String filePath) {
         return viewFileInternal("snapshots", filePath);
     }
@@ -102,43 +143,36 @@ public class BrowseResource extends Controller {
             return index();
         }
 
-        boolean snapshot = "snapshots".equals(repoType);
-        Path repoRoot = storage.getRepoRoot(snapshot);
-        Path dir = path.isEmpty() ? repoRoot : repoRoot.resolve(path);
+        String prefix = path.isEmpty() ? "" : path + "/";
+        List<StagingFile> files = StagingFile.findPublishedByPathPrefix(prefix);
 
-        if (!Files.isDirectory(dir)) {
-            if (Files.isRegularFile(dir)) {
-                return viewFileInternal(repoType, path);
-            }
-            return index();
-        }
-
+        Set<String> seenDirs = new LinkedHashSet<>();
         List<FileEntry> entries = new ArrayList<>();
-        try (Stream<Path> children = Files.list(dir)) {
-            children.forEach(child -> {
-                String name = child.getFileName().toString();
-                if (name.endsWith(".tmp")) {
-                    return;
+
+        for (StagingFile sf : files) {
+            if (!isCorrectRepo(sf, repoType)) {
+                continue;
+            }
+
+            String relativePath = prefix.isEmpty() ? sf.path : sf.path.substring(prefix.length());
+            int slashIndex = relativePath.indexOf('/');
+            if (slashIndex >= 0) {
+                String dirName = relativePath.substring(0, slashIndex);
+                if (seenDirs.add(dirName)) {
+                    String fullDirPath = prefix + dirName;
+                    entries.add(new FileEntry(dirName, fullDirPath, true, false, 0));
                 }
-                String fullPath = path.isEmpty() ? name : path + "/" + name;
-                boolean isDir = Files.isDirectory(child);
-                long size = 0;
-                if (!isDir) {
-                    try {
-                        size = Files.size(child);
-                    } catch (IOException ignored) {
-                    }
-                }
-                entries.add(new FileEntry(name, fullPath, isDir, !isDir && isTextFile(name), size));
-            });
-        } catch (IOException e) {
-            return index();
+            } else {
+                entries.add(new FileEntry(relativePath, sf.path, false,
+                        isTextFile(relativePath), sf.size));
+            }
         }
 
         entries.sort(Comparator.comparing((FileEntry e) -> !e.directory())
                 .thenComparing(FileEntry::name));
 
-        List<BreadcrumbEntry> breadcrumbs = buildBreadcrumbs(path);
+        List<BreadcrumbEntry> breadcrumbs = buildBreadcrumbs(
+                prefix.endsWith("/") ? prefix.substring(0, prefix.length() - 1) : prefix);
         return Templates.files(repoType, entries, breadcrumbs, path);
     }
 
@@ -147,26 +181,25 @@ public class BrowseResource extends Controller {
             return index();
         }
 
-        boolean snapshot = "snapshots".equals(repoType);
-        Path file = storage.getRepoRoot(snapshot).resolve(filePath);
-
-        if (!Files.isRegularFile(file)) {
+        List<StagingFile> matches = StagingFile.findPublishedByPath(filePath);
+        StagingFile sf = matches.stream()
+                .filter(f -> isCorrectRepo(f, repoType))
+                .findFirst().orElse(null);
+        if (sf == null) {
             return index();
         }
 
-        String fileName = file.getFileName().toString();
-        long fileSize;
-        try {
-            fileSize = Files.size(file);
-        } catch (IOException e) {
-            return index();
-        }
+        String fileName = filePath.substring(filePath.lastIndexOf('/') + 1);
 
         String content = null;
-        if (isTextFile(fileName) && fileSize < 1024 * 1024) {
-            try {
-                content = Files.readString(file, StandardCharsets.UTF_8);
-            } catch (IOException ignored) {
+        if (isTextFile(fileName) && sf.size < 1024 * 1024) {
+            boolean snapshot = "snapshots".equals(repoType);
+            Path file = storage.getRepoRoot(snapshot).resolve(filePath);
+            if (Files.isRegularFile(file)) {
+                try {
+                    content = Files.readString(file, StandardCharsets.UTF_8);
+                } catch (IOException ignored) {
+                }
             }
         }
 
@@ -175,7 +208,7 @@ public class BrowseResource extends Controller {
                 : "";
 
         List<BreadcrumbEntry> breadcrumbs = buildBreadcrumbs(filePath);
-        return Templates.viewFile(repoType, filePath, fileName, content, fileSize,
+        return Templates.viewFile(repoType, filePath, fileName, content, sf.size,
                 breadcrumbs, parentPath);
     }
 
@@ -203,70 +236,9 @@ public class BrowseResource extends Controller {
         }
     }
 
-    private List<ModuleInfo> scanModules(Path repoRoot) {
-        List<ModuleInfo> modules = new ArrayList<>();
-        if (!Files.isDirectory(repoRoot)) {
-            return modules;
-        }
-        scanForMetadata(repoRoot, repoRoot, modules);
-        modules.sort(Comparator.comparing(ModuleInfo::groupId)
-                .thenComparing(ModuleInfo::artifactId));
-        return modules;
-    }
-
-    private void scanForMetadata(Path repoRoot, Path dir, List<ModuleInfo> modules) {
-        Path metadataFile = dir.resolve("maven-metadata.xml");
-        if (Files.isRegularFile(metadataFile)) {
-            ModuleInfo info = parseMetadataFile(repoRoot, metadataFile);
-            if (info != null) {
-                modules.add(info);
-            }
-            return;
-        }
-        try (Stream<Path> children = Files.list(dir)) {
-            children.filter(Files::isDirectory).forEach(child ->
-                    scanForMetadata(repoRoot, child, modules));
-        } catch (IOException ignored) {
-        }
-    }
-
-    private ModuleInfo parseMetadataFile(Path repoRoot, Path metadataFile) {
-        try {
-            String xml = Files.readString(metadataFile, StandardCharsets.UTF_8);
-            String groupId = extractXmlElement(xml, "groupId");
-            String artifactId = extractXmlElement(xml, "artifactId");
-            String latest = extractXmlElement(xml, "latest");
-            String release = extractXmlElement(xml, "release");
-
-            List<String> versions = new ArrayList<>();
-            int idx = 0;
-            while (true) {
-                int start = xml.indexOf("<version>", idx);
-                if (start < 0) break;
-                int end = xml.indexOf("</version>", start);
-                if (end < 0) break;
-                String v = xml.substring(start + 9, end);
-                if (!v.equals(latest) && !v.equals(release)) {
-                    versions.add(v);
-                } else if (!versions.contains(v)) {
-                    versions.add(v);
-                }
-                idx = end + 10;
-            }
-
-            String relativePath = repoRoot.relativize(metadataFile.getParent()).toString();
-            return new ModuleInfo(groupId, artifactId, latest, release, versions, relativePath);
-        } catch (IOException e) {
-            return null;
-        }
-    }
-
-    private static String extractXmlElement(String xml, String element) {
-        int start = xml.indexOf("<" + element + ">");
-        if (start < 0) return null;
-        int end = xml.indexOf("</" + element + ">", start);
-        if (end < 0) return null;
-        return xml.substring(start + element.length() + 2, end);
+    private static boolean isCorrectRepo(StagingFile sf, String repoType) {
+        boolean isSnapshot = sf.path.contains("-SNAPSHOT");
+        return "snapshots".equals(repoType) == isSnapshot;
     }
 
     private List<BreadcrumbEntry> buildBreadcrumbs(String path) {

@@ -86,6 +86,11 @@ public class PublishService {
                 StagingRepository repo = StagingRepository.findById(repoId);
                 repo.status = StagingStatus.PUBLISHED;
                 repo.deployedAt = LocalDateTime.now();
+
+                List<StagingFile> files = StagingFile.findByRepository(repo);
+                for (StagingFile sf : files) {
+                    sf.content = null;
+                }
             });
 
             log.infof("Publish complete: %s", releaseId);
