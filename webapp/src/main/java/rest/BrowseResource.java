@@ -6,13 +6,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 import io.quarkiverse.renarde.Controller;
 import io.quarkus.qute.CheckedTemplate;
 import io.quarkus.qute.TemplateInstance;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
@@ -23,31 +24,32 @@ import model.ModuleMetadata;
 import org.jboss.logging.Logger;
 import org.jboss.resteasy.reactive.RestPath;
 
+import util.MavenMetadataExtractor;
 import util.RepositoryStorage;
 
 @jakarta.ws.rs.Path("/browse")
 public class BrowseResource extends Controller {
 
     private static final Logger log = Logger.getLogger(BrowseResource.class);
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     @Inject
     RepositoryStorage storage;
 
     @CheckedTemplate
     static class Templates {
-        public static native TemplateInstance index(List<ModuleInfo> releaseModules,
-                List<ModuleInfo> snapshotModules);
-
         public static native TemplateInstance files(String repoType, List<FileEntry> entries,
                 List<BreadcrumbEntry> breadcrumbs, String currentPath);
 
         public static native TemplateInstance viewFile(String repoType, String filePath,
                 String fileName, String content, long fileSize,
                 List<BreadcrumbEntry> breadcrumbs, String parentPath);
-    }
 
-    public record ModuleInfo(String groupId, String artifactId, String latestVersion,
-            String releaseVersion, List<String> versions, String path) {
+        public static native TemplateInstance moduleDetail(ModuleMetadata module,
+                List<MavenMetadataExtractor.DepInfo> dependencies,
+                List<MavenMetadataExtractor.DepInfo> managedDependencies,
+                List<MavenMetadataExtractor.LicenseInfo> licenses,
+                List<FileEntry> files, String browsePath, boolean snapshot);
     }
 
     public record FileEntry(String name, String fullPath, boolean directory, boolean viewable,
@@ -57,39 +59,50 @@ public class BrowseResource extends Controller {
     public record BreadcrumbEntry(String name, String path) {
     }
 
-    @jakarta.ws.rs.Path("/")
+    @jakarta.ws.rs.Path("/module/{groupId}/{artifactId}/{version}")
     @Transactional
-    public TemplateInstance index() {
-        List<ModuleMetadata> published = ModuleMetadata.findPublished();
+    public TemplateInstance moduleDetail(@RestPath String groupId, @RestPath String artifactId,
+            @RestPath String version) {
+        ModuleMetadata module = ModuleMetadata.findPublishedByGav(groupId, artifactId, version);
+        if (module == null) {
+            redirect(PublicResource.class).index(null);
+            return null;
+        }
 
-        Map<String, ModuleInfo> releaseMap = new LinkedHashMap<>();
-        Map<String, ModuleInfo> snapshotMap = new LinkedHashMap<>();
+        List<MavenMetadataExtractor.DepInfo> dependencies = parseJson(module.dependenciesJson,
+                new TypeReference<>() {});
+        List<MavenMetadataExtractor.DepInfo> managedDependencies = parseJson(module.managedDependenciesJson,
+                new TypeReference<>() {});
+        List<MavenMetadataExtractor.LicenseInfo> licenses = parseJson(module.licensesJson,
+                new TypeReference<>() {});
 
-        for (ModuleMetadata m : published) {
-            boolean snapshot = m.version != null && m.version.endsWith("-SNAPSHOT");
-            Map<String, ModuleInfo> map = snapshot ? snapshotMap : releaseMap;
-            String key = m.groupId + ":" + m.artifactId;
-            ModuleInfo existing = map.get(key);
-            String path = m.groupId.replace('.', '/') + "/" + m.artifactId;
+        boolean snapshot = version.endsWith("-SNAPSHOT");
+        String moduleDir = groupId.replace('.', '/') + "/" + artifactId + "/" + version;
+        String browsePath = (snapshot ? "snapshots" : "releases") + "/" + moduleDir;
 
-            if (existing == null) {
-                List<String> versions = new ArrayList<>();
-                versions.add(m.version);
-                map.put(key, new ModuleInfo(m.groupId, m.artifactId, m.version,
-                        snapshot ? null : m.version, versions, path));
-            } else {
-                existing.versions().add(m.version);
-                String latest = m.version;
-                String release = snapshot ? existing.releaseVersion()
-                        : (existing.releaseVersion() == null ? m.version : m.version);
-                map.put(key, new ModuleInfo(m.groupId, m.artifactId, latest,
-                        release, existing.versions(), path));
+        Path versionPath = storage.getRepoRoot(snapshot).resolve(
+                groupId.replace('.', '/') + "/" + artifactId + "/" + version);
+        List<FileEntry> files = new ArrayList<>();
+        if (Files.isDirectory(versionPath)) {
+            try (var stream = Files.list(versionPath)) {
+                stream.filter(Files::isRegularFile)
+                        .sorted(Comparator.comparing(p -> p.getFileName().toString()))
+                        .forEach(p -> {
+                            String name = p.getFileName().toString();
+                            try {
+                                files.add(new FileEntry(name, moduleDir + "/" + name,
+                                        false, isTextFile(name), Files.size(p)));
+                            } catch (IOException e) {
+                                log.debugf("Skipping unreadable file: %s", p);
+                            }
+                        });
+            } catch (IOException e) {
+                log.warnf("Failed to list directory: %s", versionPath);
             }
         }
 
-        List<ModuleInfo> releaseModules = new ArrayList<>(releaseMap.values());
-        List<ModuleInfo> snapshotModules = new ArrayList<>(snapshotMap.values());
-        return Templates.index(releaseModules, snapshotModules);
+        return Templates.moduleDetail(module, dependencies, managedDependencies,
+                licenses, files, browsePath, snapshot);
     }
 
     @jakarta.ws.rs.Path("/releases")
@@ -140,7 +153,8 @@ public class BrowseResource extends Controller {
 
     private TemplateInstance browseDir(String repoType, String path) {
         if (path.contains("..")) {
-            return index();
+            redirect(PublicResource.class).index(null);
+            return null;
         }
 
         boolean snapshot = "snapshots".equals(repoType);
@@ -182,13 +196,15 @@ public class BrowseResource extends Controller {
 
     private TemplateInstance viewFileInternal(String repoType, String filePath) {
         if (filePath.contains("..")) {
-            return index();
+            redirect(PublicResource.class).index(null);
+            return null;
         }
 
         boolean snapshot = "snapshots".equals(repoType);
         Path file = storage.getRepoRoot(snapshot).resolve(filePath);
         if (!Files.isRegularFile(file)) {
-            return index();
+            redirect(PublicResource.class).index(null);
+            return null;
         }
 
         String fileName = filePath.substring(filePath.lastIndexOf('/') + 1);
@@ -196,13 +212,14 @@ public class BrowseResource extends Controller {
         try {
             fileSize = Files.size(file);
         } catch (IOException e) {
-            return index();
+            redirect(PublicResource.class).index(null);
+            return null;
         }
 
         String content = null;
         if (isTextFile(fileName) && fileSize < 1024 * 1024) {
             try {
-                content = Files.readString(file, StandardCharsets.UTF_8);
+                content = Files.readString(file, java.nio.charset.StandardCharsets.UTF_8);
             } catch (IOException e) {
                 log.warnf("Failed to read file for display: %s — %s", file, e.getMessage());
             }
@@ -264,5 +281,16 @@ public class BrowseResource extends Controller {
                 || lower.endsWith(".yaml") || lower.endsWith(".yml") || lower.endsWith(".module")
                 || lower.endsWith(".asc") || lower.endsWith(".sha1") || lower.endsWith(".sha256")
                 || lower.endsWith(".sha512") || lower.endsWith(".md5");
+    }
+
+    private static <T> List<T> parseJson(String json, TypeReference<List<T>> typeRef) {
+        if (json == null) {
+            return List.of();
+        }
+        try {
+            return MAPPER.readValue(json, typeRef);
+        } catch (Exception e) {
+            return List.of();
+        }
     }
 }

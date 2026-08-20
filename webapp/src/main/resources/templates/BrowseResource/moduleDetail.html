@@ -1,0 +1,128 @@
+{#include main}
+{#title}{module.groupId}:{module.artifactId}:{module.version} - Subway{/title}
+<h1>{module.artifactId}</h1>
+
+<div class="card mb-4">
+    <div class="card-body">
+        <div class="row">
+            <div class="col-md-6">
+                <p>Group ID: <code>{module.groupId}</code></p>
+                <p>Artifact ID: <code>{module.artifactId}</code></p>
+                <p>Version: <code>{module.version}</code></p>
+                <p>Packaging: <code>{module.packaging ?: 'jar'}</code></p>
+            </div>
+            <div class="col-md-6">
+                {#if module.name}<p>Name: {module.name}</p>{/if}
+                {#if module.description}<p>Description: {module.description}</p>{/if}
+                {#if module.url}<p>URL: <a href="{module.url}">{module.url}</a></p>{/if}
+                {#if module.scmUrl}<p>SCM: <a href="{module.scmUrl}">{module.scmUrl}</a></p>{/if}
+                {#if module.javaVersion}<p>Java Version: {module.javaVersion}</p>{/if}
+            </div>
+        </div>
+    </div>
+</div>
+
+{#if !licenses.isEmpty}
+<h5>Licenses</h5>
+<ul>
+    {#for license in licenses}
+    <li>{#if license.url}<a href="{license.url}">{license.name ?: license.url}</a>{#else}{license.name}{/if}</li>
+    {/for}
+</ul>
+{/if}
+
+<ul class="nav nav-tabs mt-4" role="tablist">
+    <li class="nav-item" role="presentation">
+        <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-dependencies" type="button" role="tab">Dependencies{#if !dependencies.isEmpty} <span class="badge bg-secondary">{dependencies.size}</span>{/if}</button>
+    </li>
+    <li class="nav-item" role="presentation">
+        <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-managed" type="button" role="tab">Managed Dependencies{#if !managedDependencies.isEmpty} <span class="badge bg-secondary">{managedDependencies.size}</span>{/if}</button>
+    </li>
+    <li class="nav-item" role="presentation">
+        <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-files" type="button" role="tab">Published Files{#if !files.isEmpty} <span class="badge bg-secondary">{files.size}</span>{/if}</button>
+    </li>
+</ul>
+<div class="tab-content mt-3">
+    <div class="tab-pane fade show active" id="tab-dependencies" role="tabpanel">
+        {#if dependencies.isEmpty}
+        <p class="text-muted">No dependencies.</p>
+        {#else}
+        <table class="table table-sm">
+            <thead>
+                <tr>
+                    <th>Group ID</th>
+                    <th>Artifact ID</th>
+                    <th>Version</th>
+                    <th>Scope</th>
+                    <th>Links</th>
+                </tr>
+            </thead>
+            <tbody>
+                {#for dep in dependencies}
+                <tr>
+                    <td>{dep.groupId}</td>
+                    <td>{dep.artifactId}</td>
+                    <td>{dep.version}</td>
+                    <td>{dep.scope ?: 'compile'}</td>
+                    <td>{#if dep.version && !dep.version.endsWith('-SNAPSHOT') && !dep.version.contains('$')}<a href="https://central.sonatype.com/artifact/{dep.groupId}/{dep.artifactId}/{dep.version}" target="_blank">central</a>{/if}</td>
+                </tr>
+                {/for}
+            </tbody>
+        </table>
+        {/if}
+    </div>
+    <div class="tab-pane fade" id="tab-managed" role="tabpanel">
+        {#if managedDependencies.isEmpty}
+        <p class="text-muted">No managed dependencies.</p>
+        {#else}
+        <table class="table table-sm">
+            <thead>
+                <tr>
+                    <th>Group ID</th>
+                    <th>Artifact ID</th>
+                    <th>Version</th>
+                    <th>Scope</th>
+                </tr>
+            </thead>
+            <tbody>
+                {#for dep in managedDependencies}
+                <tr>
+                    <td>{dep.groupId}</td>
+                    <td>{dep.artifactId}</td>
+                    <td>{dep.version}</td>
+                    <td>{dep.scope ?: 'compile'}</td>
+                </tr>
+                {/for}
+            </tbody>
+        </table>
+        {/if}
+    </div>
+    <div class="tab-pane fade" id="tab-files" role="tabpanel">
+        <p><a href="/browse/{browsePath}" class="btn btn-sm btn-outline-secondary">Browse directory</a></p>
+        {#if files.isEmpty}
+        <p class="text-muted">No published files.</p>
+        {#else}
+        <table class="table table-sm table-hover">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Size</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {#for file in files}
+                <tr>
+                    <td>{#if file.viewable}<a href="/browse/{#if snapshot}snapshots{#else}releases{/if}/view/{file.fullPath}">{file.name}</a>{#else}{file.name}{/if}</td>
+                    <td>{file.size}</td>
+                    <td><a href="/browse/{#if snapshot}snapshots{#else}releases{/if}/raw/{file.fullPath}" class="btn btn-sm btn-outline-secondary">Download</a></td>
+                </tr>
+                {/for}
+            </tbody>
+        </table>
+        {/if}
+    </div>
+</div>
+
+<a href="{uri:PublicResource.index(null)}" class="btn btn-secondary mt-3">Back to search</a>
+{/include}

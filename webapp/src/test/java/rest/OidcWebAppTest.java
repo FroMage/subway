@@ -36,8 +36,8 @@ public class OidcWebAppTest {
                 .get("/")
                 .then()
                 .statusCode(200)
-                .body(containsString("Welcome to Subway"))
-                .body(containsString("Login with Google"));
+                .body(containsString("Subway"))
+                .body(containsString("Search artifacts"));
     }
 
     @Test
@@ -76,7 +76,7 @@ public class OidcWebAppTest {
                 .then()
                 .statusCode(200)
                 .body(containsString("Foo Bar"))
-                .body(not(containsString("Login with Google")))
+                .body(not(containsString("Login")))
                 .body(containsString("Logout"));
     }
 

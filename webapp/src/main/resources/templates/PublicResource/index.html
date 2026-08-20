@@ -1,12 +1,106 @@
 {#include main}
-{#title}Welcome - Subway{/title}
-<h1>Welcome to Subway</h1>
-<p>The Maven artifact repository.</p>
-{#if inject:user}
-    <p>You are logged in as {inject:user.userId()}. <a href="{uri:ProtectedResource.protectedPage()}">Go to your dashboard</a>.</p>
-{#else}
-    <p>
-        <a class="btn btn-primary" href="{uri:RenardeOidcController.loginUsingOidc('google')}" id="googleLoginBtn">Login with Google</a>
-    </p>
+{#title}Subway — Maven Repository{/title}
+{#moreStyles}
+<style>
+.repo-url { font-family: monospace; background: var(--bs-dark); color: #0f0; padding: 0.4rem 0.7rem; border-radius: 0.3rem; display: inline-block; user-select: all; }
+.copy-btn { cursor: pointer; }
+</style>
+{/moreStyles}
+{#moreScripts}
+<script>
+function copyUrl(btn) {
+    const text = btn.previousElementSibling.textContent;
+    navigator.clipboard.writeText(text).then(() => {
+        btn.textContent = 'Copied!';
+        setTimeout(() => btn.textContent = 'Copy', 2000);
+    });
+}
+function validateSearch(form) {
+    var q = form.querySelector('input[name="q"]');
+    if (!q.value.trim()) { q.classList.add('is-invalid'); q.focus(); return false; }
+    q.classList.remove('is-invalid');
+    return true;
+}
+</script>
+{/moreScripts}
+<h1 class="mb-4">Subway</h1>
+
+<div class="row mb-4">
+    <div class="col-md-6 mb-3">
+        <div class="card h-100">
+            <div class="card-body">
+                <h5 class="card-title">Releases</h5>
+                <p class="card-text">Stable, immutable release artifacts.</p>
+                <div class="mb-2">
+                    <span class="repo-url" id="releasesUrl">{repoBaseUrl}/releases/</span>
+                    <button type="button" class="btn btn-sm btn-outline-secondary ms-2 copy-btn" onclick="copyUrl(this)">Copy</button>
+                </div>
+                <a href="{uri:BrowseResource.releasesRoot()}" class="btn btn-outline-primary btn-sm mt-2">Browse files</a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6 mb-3">
+        <div class="card h-100">
+            <div class="card-body">
+                <h5 class="card-title">Snapshots</h5>
+                <p class="card-text">Development builds with timestamped versions.</p>
+                <div class="mb-2">
+                    <span class="repo-url" id="snapshotsUrl">{repoBaseUrl}/snapshots/</span>
+                    <button type="button" class="btn btn-sm btn-outline-secondary ms-2 copy-btn" onclick="copyUrl(this)">Copy</button>
+                </div>
+                <a href="{uri:BrowseResource.snapshotsRoot()}" class="btn btn-outline-primary btn-sm mt-2">Browse files</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-body">
+        <h5 class="card-title">Search artifacts</h5>
+        <form method="get" action="{uri:PublicResource.index(null)}" onsubmit="return validateSearch(this)">
+            <div class="input-group">
+                <input type="text" class="form-control" name="q" placeholder="Search by groupId or artifactId..." value="{q ?: ''}" autocomplete="off">
+                <button class="btn btn-primary" type="submit">Search</button>
+            </div>
+            <div class="invalid-feedback">Please enter a search term.</div>
+        </form>
+    </div>
+</div>
+
+{#if results != null}
+<div class="card">
+    <div class="card-header">
+        <h5 class="mb-0">{#if results.isEmpty}No results{#else}{results.size} result{#if results.size > 1}s{/if}{/if} for "{q}"</h5>
+    </div>
+    {#if !results.isEmpty}
+    <div class="table-responsive">
+        <table class="table table-hover mb-0">
+            <thead>
+                <tr>
+                    <th>Group ID</th>
+                    <th>Artifact ID</th>
+                    <th>Latest Version</th>
+                    <th>Type</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {#for r in results}
+                <tr>
+                    <td><code>{r.groupId}</code></td>
+                    <td><code>{r.artifactId}</code></td>
+                    <td>{r.latestVersion}</td>
+                    <td>{#if r.snapshot}<span class="badge bg-warning text-dark">Snapshot</span>{#else}<span class="badge bg-success">Release</span>{/if}</td>
+                    <td>
+                        <a href="/browse/module/{r.groupId}/{r.artifactId}/{r.latestVersion}" class="btn btn-sm btn-outline-primary">Details</a>
+                        <a href="/browse/{#if r.snapshot}snapshots{#else}releases{/if}/{r.groupId.replace('.', '/')}/{r.artifactId}" class="btn btn-sm btn-outline-secondary">Browse</a>
+                    </td>
+                </tr>
+                {/for}
+            </tbody>
+        </table>
+    </div>
+    {/if}
+</div>
 {/if}
 {/include}

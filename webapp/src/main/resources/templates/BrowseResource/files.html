@@ -4,7 +4,7 @@
 
 <nav aria-label="breadcrumb">
     <ol class="breadcrumb">
-        <li class="breadcrumb-item"><a href="/browse">Repository</a></li>
+        <li class="breadcrumb-item"><a href="/">Repository</a></li>
         <li class="breadcrumb-item{#if breadcrumbs.isEmpty} active{/if}">
             {#if breadcrumbs.isEmpty}{repoType}{#else}<a href="/browse/{repoType}">{repoType}</a>{/if}
         </li>
@@ -45,5 +45,5 @@
 </table>
 {/if}
 
-<a href="/browse" class="btn btn-secondary mt-3">Back to repository</a>
+<a href="/" class="btn btn-secondary mt-3">Back to repository</a>
 {/include}

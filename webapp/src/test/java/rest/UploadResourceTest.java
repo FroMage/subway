@@ -896,10 +896,10 @@ class UploadResourceTest {
     }
 
     @Test
-    void browseIndexShowsPublishedModules() throws Exception {
-        String releaseId = "rest-test-browse-index";
-        byte[] pomContent = validPom("io.quarkus.test", "browse-index", "3.0", "pom");
-        String pomPath = "io/quarkus/test/browse-index/3.0/browse-index-3.0.pom";
+    void searchFindsPublishedModules() throws Exception {
+        String releaseId = "rest-test-search-index";
+        byte[] pomContent = validPom("io.quarkus.test", "search-index", "3.0", "pom");
+        String pomPath = "io/quarkus/test/search-index/3.0/search-index-3.0.pom";
 
         List<ManifestEntry> manifest = new ArrayList<>();
         List<UploadEntry> uploads = new ArrayList<>();
@@ -915,13 +915,43 @@ class UploadResourceTest {
         HttpClient httpClient = HttpClient.newHttpClient();
         HttpResponse<String> response = httpClient.send(
                 HttpRequest.newBuilder()
-                        .uri(URI.create("http://localhost:" + testPort + "/browse"))
+                        .uri(URI.create("http://localhost:" + testPort + "/?q=search-index"))
                         .GET().build(),
                 HttpResponse.BodyHandlers.ofString());
         assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(response.body()).contains("browse-index");
+        assertThat(response.body()).contains("search-index");
         assertThat(response.body()).contains("io.quarkus.test");
         assertThat(response.body()).contains("3.0");
+    }
+
+    @Test
+    void moduleDetailShowsPublishedModule() throws Exception {
+        String releaseId = "rest-test-module-detail";
+        byte[] pomContent = validPom("io.quarkus.test", "mod-detail", "1.0", "pom");
+        String pomPath = "io/quarkus/test/mod-detail/1.0/mod-detail-1.0.pom";
+
+        List<ManifestEntry> manifest = new ArrayList<>();
+        List<UploadEntry> uploads = new ArrayList<>();
+        addSigned(pomPath, pomContent, manifest, uploads);
+
+        subwayClient.negotiate(releaseId, manifest);
+        subwayClient.upload(releaseId, uploads);
+        CommitResult commit = subwayClient.commit(releaseId);
+        assertThat(commit.success()).isTrue();
+
+        awaitPublished(releaseId);
+
+        HttpClient httpClient = HttpClient.newHttpClient();
+        HttpResponse<String> response = httpClient.send(
+                HttpRequest.newBuilder()
+                        .uri(URI.create("http://localhost:" + testPort
+                                + "/browse/module/io.quarkus.test/mod-detail/1.0"))
+                        .GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains("io.quarkus.test");
+        assertThat(response.body()).contains("mod-detail");
+        assertThat(response.body()).contains("1.0");
     }
 
     @Test
@@ -982,14 +1012,6 @@ class UploadResourceTest {
         awaitPublished(releaseId);
 
         HttpClient httpClient = HttpClient.newHttpClient();
-
-        HttpResponse<String> indexResponse = httpClient.send(
-                HttpRequest.newBuilder()
-                        .uri(URI.create("http://localhost:" + testPort + "/browse"))
-                        .GET().build(),
-                HttpResponse.BodyHandlers.ofString());
-        assertThat(indexResponse.statusCode()).isEqualTo(200);
-        assertThat(indexResponse.body()).contains("browse-snap");
 
         HttpResponse<String> moduleResponse = httpClient.send(
                 HttpRequest.newBuilder()
