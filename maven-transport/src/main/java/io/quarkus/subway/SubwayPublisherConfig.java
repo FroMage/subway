@@ -49,31 +49,32 @@ public class SubwayPublisherConfig {
 
     private static String getServerPassword(SessionConfig config) {
         RepositorySystemSession session = config.session();
-        log.info("Subway: session type = {}", session.getClass().getName());
 
         AuthenticationSelector selector = session.getAuthenticationSelector();
-        log.info("Subway: authSelector type = {}", selector != null ? selector.getClass().getName() : "null");
-
-        RemoteRepository repo = new RemoteRepository.Builder(SERVER_ID, "default", "https://dummy").build();
-
-        if (selector != null) {
-            Authentication auth = selector.getAuthentication(repo);
-            log.info("Subway: auth for server '{}' = {}", SERVER_ID,
-                    auth != null ? auth.getClass().getName() : "null");
+        if (selector == null) {
+            log.debug("Subway: no AuthenticationSelector in session");
+            return null;
         }
 
-        try (AuthenticationContext ctx = AuthenticationContext.forRepository(session, repo)) {
-            log.info("Subway: AuthenticationContext = {}", ctx != null ? "present" : "null");
+        RemoteRepository bareRepo = new RemoteRepository.Builder(SERVER_ID, "default", "https://dummy").build();
+        Authentication auth = selector.getAuthentication(bareRepo);
+        if (auth == null) {
+            log.debug("Subway: no authentication for server '{}'", SERVER_ID);
+            return null;
+        }
+
+        RemoteRepository repoWithAuth = new RemoteRepository.Builder(bareRepo)
+                .setAuthentication(auth)
+                .build();
+
+        try (AuthenticationContext ctx = AuthenticationContext.forRepository(session, repoWithAuth)) {
             if (ctx != null) {
                 String password = ctx.get(AuthenticationContext.PASSWORD);
-                log.info("Subway: password from context = {}", password != null ? "(set, length=" + password.length() + ")" : "null");
-                return password;
+                if (password != null) {
+                    return password;
+                }
             }
         }
-
-        log.info("Subway: also checking serverConfiguration('{}')...", SERVER_ID);
-        config.serverConfiguration(SERVER_ID).ifPresent(m ->
-                log.info("Subway: serverConfiguration keys = {}", m.keySet()));
 
         return null;
     }
