@@ -22,6 +22,7 @@ import io.quarkus.arc.ManagedContext;
 import model.PersonalAccessToken;
 import model.StagingFile;
 import model.StagingRepository;
+import model.User;
 import util.PATAuthService;
 
 import org.jboss.logging.Logger;
@@ -76,7 +77,8 @@ public class AsyncUploadRoute {
 
             String releaseId = rc.queryParams().get("releaseId");
             if (releaseId != null) {
-                StagingRepository repo = StagingRepository.findByReleaseId(releaseId);
+                StagingRepository repo = StagingRepository.findByReleaseIdAndUser(
+                        releaseId, pat.user);
                 if (repo != null) {
                     Map<String, UploadResource.ManifestInfo> manifest = new HashMap<>();
                     for (StagingFile f : StagingFile.findByRepository(repo)) {
@@ -108,6 +110,8 @@ public class AsyncUploadRoute {
                     .end("{\"received\":0,\"failed\":0}");
             return;
         }
+
+        User user = rc.get("authenticatedUser");
 
         String failAfterStr = rc.queryParams().get("failAfter");
         Integer failAfter = failAfterStr != null ? Integer.parseInt(failAfterStr) : null;
@@ -159,7 +163,7 @@ public class AsyncUploadRoute {
                 if (failAfter != null && parser.received >= failAfter) {
                     parser.aborted = true;
                     rc.vertx().<Void>executeBlocking(() -> {
-                        stagingService.persistFiles(releaseId, parser.files);
+                        stagingService.persistFiles(releaseId, parser.files, user);
                         return null;
                     }).onComplete(ar -> {
                         if ("drop".equals(failMode)) {
@@ -195,7 +199,7 @@ public class AsyncUploadRoute {
             final int received = parser.received;
             final int failed = parser.failed;
             rc.vertx().<Void>executeBlocking(() -> {
-                stagingService.persistFiles(releaseId, parser.files);
+                stagingService.persistFiles(releaseId, parser.files, user);
                 return null;
             }).onComplete(ar -> {
                 rc.response()

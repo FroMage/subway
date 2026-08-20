@@ -78,10 +78,10 @@ public class UploadResource {
     @Transactional
     public NegotiateResponse v2Negotiate(NegotiateRequest request) {
         String releaseId = request.releaseId();
+        User user = routingContext.get("authenticatedUser");
 
-        StagingRepository repo = StagingRepository.findByReleaseId(releaseId);
+        StagingRepository repo = StagingRepository.findByReleaseIdAndUser(releaseId, user);
         if (repo == null) {
-            User user = routingContext.get("authenticatedUser");
 
             List<GpgKey> userKeys = GpgKey.findByUser(user);
             if (userKeys.isEmpty()) {
@@ -159,12 +159,14 @@ public class UploadResource {
     @Produces(MediaType.SERVER_SENT_EVENTS)
     @RestStreamElementType(MediaType.TEXT_PLAIN)
     public Multi<String> v2Commit(CommitRequest request) {
+        User commitUser = routingContext.get("authenticatedUser");
         return Multi.createFrom().<String>emitter(emitter -> {
             try {
                 String releaseId = request.releaseId();
 
                 long publishRepoId = QuarkusTransaction.requiringNew().call(() -> {
-                    StagingRepository repo = StagingRepository.findByReleaseId(releaseId);
+                    StagingRepository repo = StagingRepository.findByReleaseIdAndUser(
+                            releaseId, commitUser);
                     if (repo == null) {
                         emitter.emit(completeEvent(false,
                                 "No staging repository for release " + releaseId,

@@ -8,6 +8,7 @@ import jakarta.transaction.Transactional;
 
 import model.StagingFile;
 import model.StagingRepository;
+import model.User;
 
 import org.hibernate.engine.jdbc.proxy.BlobProxy;
 
@@ -18,8 +19,8 @@ public class StagingService {
     }
 
     @Transactional
-    public void persistFiles(String releaseId, List<FileEntry> files) {
-        StagingRepository repo = StagingRepository.findByReleaseId(releaseId);
+    public void persistFiles(String releaseId, List<FileEntry> files, User user) {
+        StagingRepository repo = StagingRepository.findByReleaseIdAndUser(releaseId, user);
         if (repo == null) {
             return;
         }
