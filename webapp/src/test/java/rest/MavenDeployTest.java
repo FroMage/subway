@@ -164,6 +164,22 @@ class MavenDeployTest {
     }
 
     @Test
+    void redeploySnapshot() throws Exception {
+        Path projectDir = createTestProject("redeploy-snap", "1.0-SNAPSHOT");
+
+        MavenResult first = runMavenDeploy(projectDir, testToken);
+        assertThat(first.exitCode)
+                .as("first deploy should succeed.\nOutput:\n%s", first.output)
+                .isEqualTo(0);
+
+        MavenResult second = runMavenDeploy(projectDir, testToken);
+        assertThat(second.exitCode)
+                .as("second deploy should succeed.\nOutput:\n%s", second.output)
+                .isEqualTo(0);
+        assertThat(second.output).contains("BUILD SUCCESS");
+    }
+
+    @Test
     void deployFailsWithBadToken() throws Exception {
         Path projectDir = createTestProject("deploy-bad-auth", "1.0");
 
