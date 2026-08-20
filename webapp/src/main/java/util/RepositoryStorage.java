@@ -203,9 +203,6 @@ public class RepositoryStorage {
         }
     }
 
-    private static final Pattern SNAPSHOT_TS_PATTERN =
-            Pattern.compile(".*-(\\d{8}\\.\\d{6})-(\\d+)\\..+");
-
     private void updateSnapshotVersionMetadata(Path repoRoot, String moduleDir) throws IOException {
         Path moduleBase = repoRoot.resolve(moduleDir);
         if (!Files.isDirectory(moduleBase)) {
@@ -236,8 +233,9 @@ public class RepositoryStorage {
 
     private void writeSnapshotVersionMetadata(Path versionDir, String groupIdStr,
             String artifactId, String baseVersion) throws IOException {
+        String versionPrefix = baseVersion.replaceAll("-SNAPSHOT$", "");
         Pattern tsPattern = Pattern.compile(
-                Pattern.quote(artifactId) + "-(\\d{8}\\.\\d{6})-(\\d+)\\..+");
+                Pattern.quote(artifactId + "-" + versionPrefix) + "-(\\d{8}\\.\\d{6})-(\\d+)\\..+");
 
         String latestTimestamp = null;
         int latestBuild = 0;

@@ -85,7 +85,7 @@ A standalone Java client for the Subway upload protocol. Depends only on `vertx-
 
 ### maven-transport
 
-A [Njord](https://github.com/maveniverse/njord) publisher that plugs into the existing Maven extension infrastructure. It implements `ArtifactStorePublisherSupport` and is discovered via Sisu (`@Named("subway")`). Adapts Maven artifact iteration to the `SubwayClient` API.
+A [Njord](https://github.com/maveniverse/njord) publisher that plugs into the existing Maven extension infrastructure. It implements `ArtifactStorePublisherSupport` and is discovered via Sisu (`@Named("subway")`). Adapts Maven artifact iteration to the `SubwayClient` API. Also includes `ArtifactSigner`, which automatically GPG-signs any artifact that doesn't already have a `.asc` file — no `maven-gpg-plugin` configuration needed.
 
 ## CLI
 
@@ -239,7 +239,9 @@ subway namespace list
 
 ## Configuring a Project to Use Subway
 
-The setup requires the core extension, the Njord plugin, a deployment repository target, Njord properties, and authentication. The Subway web UI also has a [setup guide](/docs/setup) with troubleshooting tips.
+The setup requires the core extension, a deployment repository target, Njord properties, and authentication. The Subway web UI also has a [setup guide](/docs/setup) with troubleshooting tips.
+
+The fastest way to get started is `subway setup --server <url>` from your project root — it handles all of the below automatically.
 
 ### 1. Add the core extension
 
@@ -257,32 +259,7 @@ In your project's `.mvn/extensions.xml`:
 
 If you have a standalone Njord extension, replace it — this one includes Njord.
 
-### 2. Add the Njord plugin
-
-In your project's `pom.xml`, add the Njord plugin with the Subway transport:
-
-```xml
-<build>
-    <plugins>
-        <plugin>
-            <groupId>eu.maveniverse.maven.plugins</groupId>
-            <artifactId>njord</artifactId>
-            <version>0.9.9</version>
-            <dependencies>
-                <dependency>
-                    <groupId>io.quarkus.subway</groupId>
-                    <artifactId>subway-maven-transport</artifactId>
-                    <version>1.0.0-SNAPSHOT</version>
-                </dependency>
-            </dependencies>
-        </plugin>
-    </plugins>
-</build>
-```
-
-If your project uses `pluginManagement`, add it there too so child modules inherit the configuration.
-
-### 3. Add distributionManagement
+### 2. Add distributionManagement
 
 Your project POM must have a `distributionManagement` section so Maven's deploy plugin knows where to send artifacts. If your parent POM already provides one (e.g. `quarkiverse-parent` v15 or earlier), you can skip this step.
 
@@ -301,7 +278,7 @@ If your parent POM does **not** define `distributionManagement` (e.g. `quarkiver
 </distributionManagement>
 ```
 
-The `njord:` URL tells Njord to intercept the deploy directly — no real HTTP endpoint is needed. The `id` must match the server ID in your `settings.xml` (see step 5).
+The `njord:` URL tells Njord to intercept the deploy directly — no real HTTP endpoint is needed. The `id` must match the server ID in your `settings.xml` (see step 4).
 
 **Alternative: CLI flags instead of POM changes.** If you don't want to modify the POM, pass the deployment repository via `.mvn/maven.config` or the command line:
 
@@ -312,7 +289,7 @@ The `njord:` URL tells Njord to intercept the deploy directly — no real HTTP e
 
 Both approaches are equivalent. The POM approach is cleaner; the CLI approach avoids POM changes.
 
-### 4. Configure Njord properties
+### 3. Configure Njord properties
 
 Create `.mvn/maven.config` in your project root. Maven reads this file automatically and applies the flags to every invocation from that project:
 
@@ -339,7 +316,7 @@ All properties can also be passed directly on the command line. Command-line fla
 | `njord.publisher.subway.serverTarget` | Subway server address in `host:port` form |
 | `njord.publisher.subway.token` | PAT for authentication (prefer `settings.xml` instead) |
 
-### 5. Authenticate
+### 4. Authenticate
 
 **Option A: CLI login (recommended)**
 
@@ -374,9 +351,9 @@ This follows the same pattern as Maven Central tokens. The password can be [encr
 
 The command-line property takes precedence over settings.xml if both are set.
 
-### 6. Publish
+### 5. Publish
 
-With the extension, plugin, properties, and token in place:
+With the extension, properties, and token in place:
 
 ```bash
 mvn deploy
