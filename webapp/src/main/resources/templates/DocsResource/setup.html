@@ -23,10 +23,24 @@ function copyBlock(btn) {
 <h1>Publishing to Subway</h1>
 <p class="lead">Configure any Maven project to publish artifacts to this Subway instance.</p>
 
+<div class="card mb-4 border-primary">
+    <div class="card-header bg-primary text-white"><h5 class="mb-0">Quick start: <code>subway setup</code></h5></div>
+    <div class="card-body">
+        <p>The fastest way to set up a project is the Subway CLI. Install it via <a href="https://www.jbang.dev">JBang</a>, then run <code>setup</code> from your project directory:</p>
+        <div class="code-block">
+            <pre><code>jbang app install --name subway io.quarkus.subway:subway-cli:1.0.0-SNAPSHOT
+subway setup --server http://localhost:8080</code></pre>
+            <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
+        </div>
+        <p>This single command handles everything: authenticates you via the browser, registers your GPG key, writes <code>.mvn/extensions.xml</code> and <code>.mvn/maven.config</code>, and claims your namespace. After it completes, you can publish with <code>mvn deploy</code>.</p>
+        <p class="text-muted mb-0">The manual steps below explain what <code>subway setup</code> does automatically, in case you prefer to configure things yourself.</p>
+    </div>
+</div>
+
 <div class="card mb-4">
     <div class="card-header"><h5 class="mb-0">1. Add the core extension</h5></div>
     <div class="card-body">
-        <p>In your project's <code>.mvn/extensions.xml</code>, add the Subway extension (which bundles <a href="https://github.com/maveniverse/njord">Njord</a>):</p>
+        <p>In your project's <code>.mvn/extensions.xml</code>, add the Subway extension. This is a Maven core extension that bundles both <a href="https://github.com/maveniverse/njord">Njord</a> and the Subway transport — no separate Njord plugin is needed in your <code>pom.xml</code>:</p>
         <div class="code-block">
             <pre><code>&lt;extensions&gt;
     &lt;extension&gt;
@@ -42,33 +56,7 @@ function copyBlock(btn) {
 </div>
 
 <div class="card mb-4">
-    <div class="card-header"><h5 class="mb-0">2. Add the Njord plugin</h5></div>
-    <div class="card-body">
-        <p>In your <code>pom.xml</code> (or <code>pluginManagement</code> for multi-module projects), add the Njord plugin with the Subway transport:</p>
-        <div class="code-block">
-            <pre><code>&lt;build&gt;
-    &lt;plugins&gt;
-        &lt;plugin&gt;
-            &lt;groupId&gt;eu.maveniverse.maven.plugins&lt;/groupId&gt;
-            &lt;artifactId&gt;njord&lt;/artifactId&gt;
-            &lt;version&gt;0.9.9&lt;/version&gt;
-            &lt;dependencies&gt;
-                &lt;dependency&gt;
-                    &lt;groupId&gt;io.quarkus.subway&lt;/groupId&gt;
-                    &lt;artifactId&gt;subway-maven-transport&lt;/artifactId&gt;
-                    &lt;version&gt;1.0.0-SNAPSHOT&lt;/version&gt;
-                &lt;/dependency&gt;
-            &lt;/dependencies&gt;
-        &lt;/plugin&gt;
-    &lt;/plugins&gt;
-&lt;/build&gt;</code></pre>
-            <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
-        </div>
-    </div>
-</div>
-
-<div class="card mb-4">
-    <div class="card-header"><h5 class="mb-0">3. Set a deployment repository</h5></div>
+    <div class="card-header"><h5 class="mb-0">2. Set a deployment repository</h5></div>
     <div class="card-body">
         <p>Maven's deploy plugin needs a target repository. If your parent POM already defines <code>distributionManagement</code>, you can skip this step.</p>
         <p>If your parent POM does <strong>not</strong> define <code>distributionManagement</code> (e.g. <code>quarkiverse-parent</code> v22+), add it to your project POM:</p>
@@ -96,7 +84,7 @@ function copyBlock(btn) {
 </div>
 
 <div class="card mb-4">
-    <div class="card-header"><h5 class="mb-0">4. Configure Njord properties</h5></div>
+    <div class="card-header"><h5 class="mb-0">3. Configure Njord properties</h5></div>
     <div class="card-body">
         <ul class="nav nav-tabs" role="tablist">
             <li class="nav-item" role="presentation">
@@ -117,7 +105,7 @@ function copyBlock(btn) {
 -Dnjord.publisher.subway.serverTarget=localhost:8080</code></pre>
                     <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
                 </div>
-                <p class="text-muted mb-0">This file is checked into source control, so every developer on the project gets the same settings. The token is <strong>not</strong> included here — it goes in <code>settings.xml</code> (step 4).</p>
+                <p class="text-muted mb-0">This file is checked into source control, so every developer on the project gets the same settings. The token is <strong>not</strong> included here — it goes in <code>settings.xml</code> (step 4), or use <code>subway setup</code> / <code>subway login</code> to save it automatically.</p>
             </div>
             <div class="tab-pane fade" id="cfg-user" role="tabpanel">
                 <p>Create <code>~/.njord/njord.properties</code> in your home directory. Njord reads this file automatically and applies it to all projects:</p>
@@ -156,13 +144,12 @@ njord.publisher.subway.serverTarget=localhost:8080</code></pre>
 </div>
 
 <div class="card mb-4">
-    <div class="card-header"><h5 class="mb-0">5. Authenticate</h5></div>
+    <div class="card-header"><h5 class="mb-0">4. Authenticate</h5></div>
     <div class="card-body">
         <p><strong>Option A: Subway CLI (recommended)</strong></p>
-        <p>Install the CLI via <a href="https://www.jbang.dev">JBang</a>, then log in:</p>
+        <p>If you used <code>subway setup</code> (see quick start above), authentication is already done. Otherwise, use the CLI to log in:</p>
         <div class="code-block">
-            <pre><code>jbang app install --name subway io.quarkus.subway:subway-cli:1.0.0-SNAPSHOT
-subway login --server http://localhost:8080</code></pre>
+            <pre><code>subway login --server http://localhost:8080</code></pre>
             <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
         </div>
         <p>This opens your browser, you approve the login, and the token is saved to <code>~/.m2/settings.xml</code> automatically. The server URL is also saved so subsequent commands don't need <code>--server</code>.</p>
@@ -185,7 +172,7 @@ subway login --server http://localhost:8080</code></pre>
 </div>
 
 <div class="card mb-4">
-    <div class="card-header"><h5 class="mb-0">6. Publish</h5></div>
+    <div class="card-header"><h5 class="mb-0">5. Publish</h5></div>
     <div class="card-body">
         <p>With the extension, plugin, and properties in place, publishing is just:</p>
         <div class="code-block">
@@ -223,7 +210,7 @@ subway login --server http://localhost:8080</code></pre>
             <dd>Your token is missing or incorrect. Check <code>settings.xml</code> uses server ID <code>subway</code>, or pass <code>-Dnjord.publisher.subway.token=...</code>.</dd>
 
             <dt>Deploy fails with <code>Could not transfer metadata ... Name or service not known</code></dt>
-            <dd>Njord didn't intercept the deploy. This typically happens when your project has no <code>distributionManagement</code> section (common with <code>quarkiverse-parent</code> v22+). Add a <code>distributionManagement</code> with <code>njord:</code> URLs to your POM, or pass <code>-DaltDeploymentRepository=subway::njord:</code> and <code>-DaltSnapshotDeploymentRepository=subway::njord:</code> on the command line. See step 3 above.</dd>
+            <dd>Njord didn't intercept the deploy. This typically happens when your project has no <code>distributionManagement</code> section (common with <code>quarkiverse-parent</code> v22+). Add a <code>distributionManagement</code> with <code>njord:</code> URLs to your POM, or pass <code>-DaltDeploymentRepository=subway::njord:</code> and <code>-DaltSnapshotDeploymentRepository=subway::njord:</code> on the command line. See step 2 above.</dd>
 
             <dt><code>Session failed; no stores created in this session</code></dt>
             <dd>Same cause as above — Njord couldn't find a repository to intercept. Make sure either <code>distributionManagement</code> is defined or the <code>altDeploymentRepository</code> flags are set.</dd>

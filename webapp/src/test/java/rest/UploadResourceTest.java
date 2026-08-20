@@ -618,6 +618,114 @@ class UploadResourceTest {
         assertThat(commit2.errors()).anyMatch(e -> e.contains("already been published"));
     }
 
+    // --- cross-user isolation tests ---
+
+    @Test
+    void otherUserCannotUploadToStagingRepo() throws Exception {
+        String releaseId = "rest-test-cross-upload";
+        byte[] pomContent = validPom("io.quarkus.test", "cross-upload", "1.0", "pom");
+        String pomPath = "io/quarkus/test/cross-upload/1.0/cross-upload-1.0.pom";
+
+        List<ManifestEntry> manifest = new ArrayList<>();
+        List<UploadEntry> uploads = new ArrayList<>();
+        addSigned(pomPath, pomContent, manifest, uploads);
+
+        subwayClient.negotiate(releaseId, manifest);
+
+        String otherToken = createOtherUser("cross-upload-user");
+        try (SubwayClient otherClient = new SubwayClient("localhost:" + testPort, otherToken)) {
+            assertThatThrownBy(() -> otherClient.upload(releaseId, uploads))
+                    .isInstanceOf(IOException.class)
+                    .hasMessageContaining("Upload failed");
+        }
+    }
+
+    @Test
+    void otherUserCannotCommitStagingRepo() throws Exception {
+        String releaseId = "rest-test-cross-commit";
+        byte[] pomContent = validPom("io.quarkus.test", "cross-commit", "1.0", "pom");
+        String pomPath = "io/quarkus/test/cross-commit/1.0/cross-commit-1.0.pom";
+
+        List<ManifestEntry> manifest = new ArrayList<>();
+        List<UploadEntry> uploads = new ArrayList<>();
+        addSigned(pomPath, pomContent, manifest, uploads);
+
+        subwayClient.negotiate(releaseId, manifest);
+        subwayClient.upload(releaseId, uploads);
+
+        String otherToken = createOtherUser("cross-commit-user");
+        try (SubwayClient otherClient = new SubwayClient("localhost:" + testPort, otherToken)) {
+            CommitResult commit = otherClient.commit(releaseId);
+            assertThat(commit.success()).isFalse();
+            assertThat(commit.message()).contains("No staging repository");
+        }
+    }
+
+    @Test
+    void otherUserNegotiateCreatesOwnRepo() throws Exception {
+        String releaseId = "rest-test-cross-negotiate";
+        byte[] pomContent = validPom("io.quarkus.test", "cross-negotiate", "1.0", "pom");
+        String pomPath = "io/quarkus/test/cross-negotiate/1.0/cross-negotiate-1.0.pom";
+
+        List<ManifestEntry> manifest = new ArrayList<>();
+        List<UploadEntry> uploads = new ArrayList<>();
+        addSigned(pomPath, pomContent, manifest, uploads);
+
+        subwayClient.negotiate(releaseId, manifest);
+        subwayClient.upload(releaseId, uploads);
+
+        String otherToken = createOtherUserWithFullSetup("cross-negotiate-user");
+        try (SubwayClient otherClient = new SubwayClient("localhost:" + testPort, otherToken)) {
+            NegotiateResult otherNeg = otherClient.negotiate(releaseId, manifest);
+            assertThat(otherNeg.needAll()).isTrue();
+        }
+    }
+
+    private String createOtherUser(String name) {
+        return QuarkusTransaction.requiringNew().call(() -> {
+            User user = new User();
+            user.tenantId = "test";
+            user.authId = name;
+            user.email = name + "@example.com";
+            user.name = name;
+            user.createdAt = LocalDateTime.now();
+            user.lastLoginAt = LocalDateTime.now();
+            user.persist();
+            return authService.createToken(user, name + "-token");
+        });
+    }
+
+    private String createOtherUserWithFullSetup(String name) {
+        return QuarkusTransaction.requiringNew().call(() -> {
+            User user = new User();
+            user.tenantId = "test";
+            user.authId = name;
+            user.email = name + "@example.com";
+            user.name = name;
+            user.createdAt = LocalDateTime.now();
+            user.lastLoginAt = LocalDateTime.now();
+            user.persist();
+
+            GpgKey key = new GpgKey();
+            key.user = user;
+            key.fingerprint = testFingerprint;
+            key.keyId = testKeyId;
+            key.publicKeyArmored = testArmoredKey;
+            key.createdAt = LocalDateTime.now();
+            key.persist();
+
+            VerifiedEmail ve = new VerifiedEmail();
+            ve.user = user;
+            ve.email = "test@example.com";
+            ve.verified = true;
+            ve.verifiedAt = LocalDateTime.now();
+            ve.createdAt = LocalDateTime.now();
+            ve.persist();
+
+            return authService.createToken(user, name + "-token");
+        });
+    }
+
     // --- auth tests ---
 
     @Test
