@@ -1,0 +1,36 @@
+{#include main}
+{#title}{groupId}:{artifactId} - Subway{/title}
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="/">Repository</a></li>
+        <li class="breadcrumb-item"><a href="/browse/module/{groupId}">{groupId}</a></li>
+        <li class="breadcrumb-item active">{artifactId}</li>
+    </ol>
+</nav>
+
+<h1><code>{artifactId}</code></h1>
+<p class="text-muted">Group: <a href="/browse/module/{groupId}"><code>{groupId}</code></a></p>
+
+<table class="table table-hover">
+    <thead>
+        <tr>
+            <th>Version</th>
+            <th>Type</th>
+            <th>Packaging</th>
+            <th>Description</th>
+        </tr>
+    </thead>
+    <tbody>
+        {#for v in versions}
+        <tr>
+            <td><a href="/browse/module/{groupId}/{artifactId}/{v.version}">{v.version}</a></td>
+            <td>{#if v.version.endsWith('-SNAPSHOT')}<span class="badge bg-warning text-dark">Snapshot</span>{#else}<span class="badge bg-success">Release</span>{/if}</td>
+            <td><code>{v.packaging ?: 'jar'}</code></td>
+            <td class="text-muted">{v.description ?: ''}</td>
+        </tr>
+        {/for}
+    </tbody>
+</table>
+
+<a href="/browse/module/{groupId}" class="btn btn-secondary mt-3">Back to group</a>
+{/include}

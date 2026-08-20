@@ -6,7 +6,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import io.quarkiverse.renarde.Controller;
 import io.quarkus.qute.CheckedTemplate;
@@ -46,10 +50,24 @@ public class BrowseResource extends Controller {
                 List<BreadcrumbEntry> breadcrumbs, String parentPath);
 
         public static native TemplateInstance moduleDetail(ModuleMetadata module,
-                List<MavenMetadataExtractor.DepInfo> dependencies,
-                List<MavenMetadataExtractor.DepInfo> managedDependencies,
+                List<EnrichedDep> dependencies,
+                List<EnrichedDep> managedDependencies,
                 List<MavenMetadataExtractor.LicenseInfo> licenses,
                 List<FileEntry> files, String browsePath, boolean snapshot);
+
+        public static native TemplateInstance modulesByGroup(String groupId,
+                List<ModuleVersionSummary> modules);
+
+        public static native TemplateInstance moduleVersions(String groupId, String artifactId,
+                List<ModuleMetadata> versions);
+    }
+
+    public record EnrichedDep(String groupId, String artifactId, String version,
+            String type, String scope, String classifier, boolean optional, boolean local) {
+    }
+
+    public record ModuleVersionSummary(String artifactId, String latestVersion,
+            String description, int versionCount) {
     }
 
     public record FileEntry(String name, String fullPath, boolean directory, boolean viewable,
@@ -57,6 +75,44 @@ public class BrowseResource extends Controller {
     }
 
     public record BreadcrumbEntry(String name, String path) {
+    }
+
+    @jakarta.ws.rs.Path("/module/{groupId}")
+    @Transactional
+    public TemplateInstance modulesByGroup(@RestPath String groupId) {
+        List<ModuleMetadata> all = ModuleMetadata.findPublishedByGroupId(groupId);
+        if (all.isEmpty()) {
+            redirect(PublicResource.class).index(null);
+            return null;
+        }
+
+        Map<String, List<ModuleMetadata>> byArtifact = new LinkedHashMap<>();
+        for (ModuleMetadata m : all) {
+            byArtifact.computeIfAbsent(m.artifactId, k -> new ArrayList<>()).add(m);
+        }
+
+        List<ModuleVersionSummary> modules = new ArrayList<>();
+        for (var entry : byArtifact.entrySet()) {
+            List<ModuleMetadata> versions = entry.getValue();
+            ModuleMetadata latest = versions.get(versions.size() - 1);
+            modules.add(new ModuleVersionSummary(entry.getKey(), latest.version,
+                    latest.description, versions.size()));
+        }
+
+        return Templates.modulesByGroup(groupId, modules);
+    }
+
+    @jakarta.ws.rs.Path("/module/{groupId}/{artifactId}")
+    @Transactional
+    public TemplateInstance moduleVersions(@RestPath String groupId, @RestPath String artifactId) {
+        List<ModuleMetadata> versions = ModuleMetadata.findPublishedByGroupIdAndArtifactId(
+                groupId, artifactId);
+        if (versions.isEmpty()) {
+            redirect(PublicResource.class).index(null);
+            return null;
+        }
+
+        return Templates.moduleVersions(groupId, artifactId, versions);
     }
 
     @jakarta.ws.rs.Path("/module/{groupId}/{artifactId}/{version}")
@@ -75,6 +131,8 @@ public class BrowseResource extends Controller {
                 new TypeReference<>() {});
         List<MavenMetadataExtractor.LicenseInfo> licenses = parseJson(module.licensesJson,
                 new TypeReference<>() {});
+
+        Set<String> localGavs = collectLocalGavs(dependencies, managedDependencies);
 
         boolean snapshot = version.endsWith("-SNAPSHOT");
         String moduleDir = groupId.replace('.', '/') + "/" + artifactId + "/" + version;
@@ -101,8 +159,41 @@ public class BrowseResource extends Controller {
             }
         }
 
-        return Templates.moduleDetail(module, dependencies, managedDependencies,
+        List<EnrichedDep> enrichedDeps = enrichDeps(dependencies, localGavs);
+        List<EnrichedDep> enrichedManaged = enrichDeps(managedDependencies, localGavs);
+
+        return Templates.moduleDetail(module, enrichedDeps, enrichedManaged,
                 licenses, files, browsePath, snapshot);
+    }
+
+    private Set<String> collectLocalGavs(List<MavenMetadataExtractor.DepInfo> deps,
+            List<MavenMetadataExtractor.DepInfo> managed) {
+        Set<String> candidates = new java.util.HashSet<>();
+        for (var d : deps) {
+            if (d.version() != null) candidates.add(d.groupId() + ":" + d.artifactId() + ":" + d.version());
+        }
+        for (var d : managed) {
+            if (d.version() != null) candidates.add(d.groupId() + ":" + d.artifactId() + ":" + d.version());
+        }
+
+        Set<String> local = new java.util.HashSet<>();
+        for (String gav : candidates) {
+            String[] parts = gav.split(":");
+            if (ModuleMetadata.findPublishedByGav(parts[0], parts[1], parts[2]) != null) {
+                local.add(gav);
+            }
+        }
+        return local;
+    }
+
+    private List<EnrichedDep> enrichDeps(List<MavenMetadataExtractor.DepInfo> deps,
+            Set<String> localGavs) {
+        return deps.stream().map(d -> {
+            boolean local = d.version() != null
+                    && localGavs.contains(d.groupId() + ":" + d.artifactId() + ":" + d.version());
+            return new EnrichedDep(d.groupId(), d.artifactId(), d.version(),
+                    d.type(), d.scope(), d.classifier(), d.optional(), local);
+        }).toList();
     }
 
     @jakarta.ws.rs.Path("/releases")

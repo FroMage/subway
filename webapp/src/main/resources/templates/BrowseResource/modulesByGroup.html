@@ -1,0 +1,35 @@
+{#include main}
+{#title}{groupId} - Subway{/title}
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="/">Repository</a></li>
+        <li class="breadcrumb-item active">{groupId}</li>
+    </ol>
+</nav>
+
+<h1><code>{groupId}</code></h1>
+<p class="text-muted">{modules.size} artifact{#if modules.size > 1}s{/if} published under this group.</p>
+
+<table class="table table-hover">
+    <thead>
+        <tr>
+            <th>Artifact ID</th>
+            <th>Latest Version</th>
+            <th>Versions</th>
+            <th>Description</th>
+        </tr>
+    </thead>
+    <tbody>
+        {#for m in modules}
+        <tr>
+            <td><a href="/browse/module/{groupId}/{m.artifactId}"><code>{m.artifactId}</code></a></td>
+            <td><a href="/browse/module/{groupId}/{m.artifactId}/{m.latestVersion}">{m.latestVersion}</a></td>
+            <td><span class="badge bg-secondary">{m.versionCount}</span></td>
+            <td class="text-muted">{m.description ?: ''}</td>
+        </tr>
+        {/for}
+    </tbody>
+</table>
+
+<a href="{uri:PublicResource.index(null)}" class="btn btn-secondary mt-3">Back to search</a>
+{/include}

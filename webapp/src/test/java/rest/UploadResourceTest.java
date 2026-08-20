@@ -1033,6 +1033,64 @@ class UploadResourceTest {
         assertThat(versionResponse.body()).contains("browse-snap-1.0-SNAPSHOT.pom");
     }
 
+    @Test
+    void modulesByGroupListsArtifacts() throws Exception {
+        String releaseId = "rest-test-group-listing";
+        byte[] pomContent = validPom("io.quarkus.test", "group-list", "2.0", "pom");
+        String pomPath = "io/quarkus/test/group-list/2.0/group-list-2.0.pom";
+
+        List<ManifestEntry> manifest = new ArrayList<>();
+        List<UploadEntry> uploads = new ArrayList<>();
+        addSigned(pomPath, pomContent, manifest, uploads);
+
+        subwayClient.negotiate(releaseId, manifest);
+        subwayClient.upload(releaseId, uploads);
+        CommitResult commit = subwayClient.commit(releaseId);
+        assertThat(commit.success()).isTrue();
+
+        awaitPublished(releaseId);
+
+        HttpClient httpClient = HttpClient.newHttpClient();
+        HttpResponse<String> response = httpClient.send(
+                HttpRequest.newBuilder()
+                        .uri(URI.create("http://localhost:" + testPort
+                                + "/browse/module/io.quarkus.test"))
+                        .GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains("io.quarkus.test");
+        assertThat(response.body()).contains("group-list");
+    }
+
+    @Test
+    void moduleVersionsListsVersions() throws Exception {
+        String releaseId = "rest-test-version-listing";
+        byte[] pomContent = validPom("io.quarkus.test", "ver-list", "1.0", "pom");
+        String pomPath = "io/quarkus/test/ver-list/1.0/ver-list-1.0.pom";
+
+        List<ManifestEntry> manifest = new ArrayList<>();
+        List<UploadEntry> uploads = new ArrayList<>();
+        addSigned(pomPath, pomContent, manifest, uploads);
+
+        subwayClient.negotiate(releaseId, manifest);
+        subwayClient.upload(releaseId, uploads);
+        CommitResult commit = subwayClient.commit(releaseId);
+        assertThat(commit.success()).isTrue();
+
+        awaitPublished(releaseId);
+
+        HttpClient httpClient = HttpClient.newHttpClient();
+        HttpResponse<String> response = httpClient.send(
+                HttpRequest.newBuilder()
+                        .uri(URI.create("http://localhost:" + testPort
+                                + "/browse/module/io.quarkus.test/ver-list"))
+                        .GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains("ver-list");
+        assertThat(response.body()).contains("1.0");
+    }
+
     private void awaitPublished(String releaseId) throws InterruptedException {
         for (int i = 0; i < 50; i++) {
             StagingStatus status = QuarkusTransaction.requiringNew().call(() -> {

@@ -1,13 +1,22 @@
 {#include main}
 {#title}{module.groupId}:{module.artifactId}:{module.version} - Subway{/title}
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="/">Repository</a></li>
+        <li class="breadcrumb-item"><a href="/browse/module/{module.groupId}">{module.groupId}</a></li>
+        <li class="breadcrumb-item"><a href="/browse/module/{module.groupId}/{module.artifactId}">{module.artifactId}</a></li>
+        <li class="breadcrumb-item active">{module.version}</li>
+    </ol>
+</nav>
+
 <h1>{module.artifactId}</h1>
 
 <div class="card mb-4">
     <div class="card-body">
         <div class="row">
             <div class="col-md-6">
-                <p>Group ID: <code>{module.groupId}</code></p>
-                <p>Artifact ID: <code>{module.artifactId}</code></p>
+                <p>Group ID: <a href="/browse/module/{module.groupId}"><code>{module.groupId}</code></a></p>
+                <p>Artifact ID: <a href="/browse/module/{module.groupId}/{module.artifactId}"><code>{module.artifactId}</code></a></p>
                 <p>Version: <code>{module.version}</code></p>
                 <p>Packaging: <code>{module.packaging ?: 'jar'}</code></p>
             </div>
@@ -54,17 +63,15 @@
                     <th>Artifact ID</th>
                     <th>Version</th>
                     <th>Scope</th>
-                    <th>Links</th>
                 </tr>
             </thead>
             <tbody>
                 {#for dep in dependencies}
                 <tr>
-                    <td>{dep.groupId}</td>
-                    <td>{dep.artifactId}</td>
-                    <td>{dep.version}</td>
+                    <td>{#if dep.local}<a href="/browse/module/{dep.groupId}">{dep.groupId}</a>{#else}<a href="https://central.sonatype.com/namespace/{dep.groupId}" target="_blank">{dep.groupId}</a>{/if}</td>
+                    <td>{#if dep.local}<a href="/browse/module/{dep.groupId}/{dep.artifactId}">{dep.artifactId}</a>{#else}<a href="https://central.sonatype.com/artifact/{dep.groupId}/{dep.artifactId}" target="_blank">{dep.artifactId}</a>{/if}</td>
+                    <td>{#if dep.local}<a href="/browse/module/{dep.groupId}/{dep.artifactId}/{dep.version}">{dep.version}</a>{#else if dep.version && !dep.version.contains('$')}<a href="https://central.sonatype.com/artifact/{dep.groupId}/{dep.artifactId}/{dep.version}" target="_blank">{dep.version}</a>{#else}{dep.version}{/if}</td>
                     <td>{dep.scope ?: 'compile'}</td>
-                    <td>{#if dep.version && !dep.version.endsWith('-SNAPSHOT') && !dep.version.contains('$')}<a href="https://central.sonatype.com/artifact/{dep.groupId}/{dep.artifactId}/{dep.version}" target="_blank">central</a>{/if}</td>
                 </tr>
                 {/for}
             </tbody>
@@ -87,9 +94,9 @@
             <tbody>
                 {#for dep in managedDependencies}
                 <tr>
-                    <td>{dep.groupId}</td>
-                    <td>{dep.artifactId}</td>
-                    <td>{dep.version}</td>
+                    <td>{#if dep.local}<a href="/browse/module/{dep.groupId}">{dep.groupId}</a>{#else}<a href="https://central.sonatype.com/namespace/{dep.groupId}" target="_blank">{dep.groupId}</a>{/if}</td>
+                    <td>{#if dep.local}<a href="/browse/module/{dep.groupId}/{dep.artifactId}">{dep.artifactId}</a>{#else}<a href="https://central.sonatype.com/artifact/{dep.groupId}/{dep.artifactId}" target="_blank">{dep.artifactId}</a>{/if}</td>
+                    <td>{#if dep.local}<a href="/browse/module/{dep.groupId}/{dep.artifactId}/{dep.version}">{dep.version}</a>{#else if dep.version && !dep.version.contains('$')}<a href="https://central.sonatype.com/artifact/{dep.groupId}/{dep.artifactId}/{dep.version}" target="_blank">{dep.version}</a>{#else}{dep.version}{/if}</td>
                     <td>{dep.scope ?: 'compile'}</td>
                 </tr>
                 {/for}
@@ -124,5 +131,6 @@
     </div>
 </div>
 
-<a href="{uri:PublicResource.index(null)}" class="btn btn-secondary mt-3">Back to search</a>
+<a href="/browse/module/{module.groupId}/{module.artifactId}" class="btn btn-secondary mt-3">All versions</a>
+<a href="{uri:PublicResource.index(null)}" class="btn btn-outline-secondary mt-3">Back to search</a>
 {/include}

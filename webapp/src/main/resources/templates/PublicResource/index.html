@@ -87,12 +87,11 @@ function validateSearch(form) {
             <tbody>
                 {#for r in results}
                 <tr>
-                    <td><code>{r.groupId}</code></td>
-                    <td><code>{r.artifactId}</code></td>
-                    <td>{r.latestVersion}</td>
+                    <td><a href="/browse/module/{r.groupId}"><code>{r.groupId}</code></a></td>
+                    <td><a href="/browse/module/{r.groupId}/{r.artifactId}"><code>{r.artifactId}</code></a></td>
+                    <td><a href="/browse/module/{r.groupId}/{r.artifactId}/{r.latestVersion}">{r.latestVersion}</a></td>
                     <td>{#if r.snapshot}<span class="badge bg-warning text-dark">Snapshot</span>{#else}<span class="badge bg-success">Release</span>{/if}</td>
                     <td>
-                        <a href="/browse/module/{r.groupId}/{r.artifactId}/{r.latestVersion}" class="btn btn-sm btn-outline-primary">Details</a>
                         <a href="/browse/{#if r.snapshot}snapshots{#else}releases{/if}/{r.groupId.replace('.', '/')}/{r.artifactId}" class="btn btn-sm btn-outline-secondary">Browse</a>
                     </td>
                 </tr>

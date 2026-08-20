@@ -71,6 +71,16 @@ public class ModuleMetadata extends PanacheEntity {
                 StagingRepository.StagingStatus.PUBLISHED, groupId, artifactId, version).firstResult();
     }
 
+    public static List<ModuleMetadata> findPublishedByGroupId(String groupId) {
+        return find("stagingRepository.status = ?1 and groupId = ?2 order by artifactId, version",
+                StagingRepository.StagingStatus.PUBLISHED, groupId).list();
+    }
+
+    public static List<ModuleMetadata> findPublishedByGroupIdAndArtifactId(String groupId, String artifactId) {
+        return find("stagingRepository.status = ?1 and groupId = ?2 and artifactId = ?3 order by version",
+                StagingRepository.StagingStatus.PUBLISHED, groupId, artifactId).list();
+    }
+
     public static ModuleMetadata findByRepositoryAndId(StagingRepository repo, long moduleId) {
         return find("id = ?1 and stagingRepository = ?2", moduleId, repo).firstResult();
     }
