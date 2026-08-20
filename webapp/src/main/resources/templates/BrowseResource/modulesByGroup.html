@@ -10,26 +10,11 @@
 <h1><code>{groupId}</code></h1>
 <p class="text-muted">{modules.size} artifact{#if modules.size > 1}s{/if} published under this group.</p>
 
-<table class="table table-hover">
-    <thead>
-        <tr>
-            <th>Artifact ID</th>
-            <th>Latest Version</th>
-            <th>Versions</th>
-            <th>Description</th>
-        </tr>
-    </thead>
-    <tbody>
-        {#for m in modules}
-        <tr>
-            <td><a href="/browse/module/{groupId}/{m.artifactId}"><code>{m.artifactId}</code></a></td>
-            <td><a href="/browse/module/{groupId}/{m.artifactId}/{m.latestVersion}">{m.latestVersion}</a></td>
-            <td><span class="badge bg-secondary">{m.versionCount}</span></td>
-            <td class="text-muted">{m.description ?: ''}</td>
-        </tr>
-        {/for}
-    </tbody>
-</table>
+<div class="list-group mb-4">
+    {#for m in modules}
+    {#module-item groupId=groupId artifactId=m.artifactId version=m.latestVersion description=m.description local=true showGroupId=false versionCount=m.versionCount publishedAt=m.publishedAt /}
+    {/for}
+</div>
 
-<a href="{uri:PublicResource.index(null)}" class="btn btn-secondary mt-3">Back to search</a>
+<a href="{uri:PublicResource.index(null)}" class="btn btn-secondary">Back to search</a>
 {/include}

@@ -9,28 +9,21 @@
 </nav>
 
 <h1><code>{artifactId}</code></h1>
-<p class="text-muted">Group: <a href="/browse/module/{groupId}"><code>{groupId}</code></a></p>
+<p class="text-muted">Group: <a href="/browse/module/{groupId}"><code>{groupId}</code></a> &middot; {versions.size} version{#if versions.size > 1}s{/if}</p>
 
-<table class="table table-hover">
-    <thead>
-        <tr>
-            <th>Version</th>
-            <th>Type</th>
-            <th>Packaging</th>
-            <th>Description</th>
-        </tr>
-    </thead>
-    <tbody>
-        {#for v in versions}
-        <tr>
-            <td><a href="/browse/module/{groupId}/{artifactId}/{v.version}">{v.version}</a></td>
-            <td>{#if v.version.endsWith('-SNAPSHOT')}<span class="badge bg-warning text-dark">Snapshot</span>{#else}<span class="badge bg-success">Release</span>{/if}</td>
-            <td><code>{v.packaging ?: 'jar'}</code></td>
-            <td class="text-muted">{v.description ?: ''}</td>
-        </tr>
-        {/for}
-    </tbody>
-</table>
+<div class="list-group mb-4">
+    {#for v in versions}
+    <a href="/browse/module/{groupId}/{artifactId}/{v.version}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-2">
+        <div>
+            <strong>{v.version}</strong>
+            {#if v.snapshot}<span class="badge bg-warning text-dark ms-2">Snapshot</span>{#else}<span class="badge bg-success ms-2">Release</span>{/if}
+            <code class="ms-2 text-muted small">{v.packaging ?: 'jar'}</code>
+            {#if v.description}<br><small class="text-muted">{v.description}</small>{/if}
+        </div>
+        {#if v.publishedAt}<small class="text-muted">{v.publishedAt.format()}</small>{/if}
+    </a>
+    {/for}
+</div>
 
-<a href="/browse/module/{groupId}" class="btn btn-secondary mt-3">Back to group</a>
+<a href="/browse/module/{groupId}" class="btn btn-secondary">Back to group</a>
 {/include}

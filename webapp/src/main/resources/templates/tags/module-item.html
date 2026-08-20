@@ -1,0 +1,33 @@
+{@java.lang.String groupId}
+{@java.lang.String artifactId}
+{@java.lang.String version = null}
+{@java.lang.String description = null}
+{@java.lang.Boolean local = true}
+{@java.lang.String scope = null}
+{@java.time.LocalDateTime publishedAt = null}
+{@java.lang.Integer versionCount = null}
+{@java.lang.Boolean showGroupId = true}
+<div class="list-group-item list-group-item-action d-flex justify-content-between align-items-start px-3 py-2">
+    <div class="me-auto" style="min-width: 0;">
+        <div class="d-flex align-items-baseline gap-1 flex-wrap">
+            {#if showGroupId}
+            <span class="text-muted small">{#if local}<a href="/browse/module/{groupId}" class="text-muted">{groupId}</a>{#else}<a href="https://central.sonatype.com/namespace/{groupId}" target="_blank" class="text-muted">{groupId}</a>{/if}</span>
+            <span class="text-muted small">:</span>
+            {/if}
+            <strong>{#if local}<a href="/browse/module/{groupId}/{artifactId}">{artifactId}</a>{#else}<a href="https://central.sonatype.com/artifact/{groupId}/{artifactId}" target="_blank">{artifactId}</a>{/if}</strong>
+            {#if version}
+            <span class="text-muted small">:</span>
+            <span>{#if local}<a href="/browse/module/{groupId}/{artifactId}/{version}">{version}</a>{#else if version.contains('$')}{version}{#else}<a href="https://central.sonatype.com/artifact/{groupId}/{artifactId}/{version}" target="_blank">{version}</a>{/if}</span>
+            {/if}
+            {#if !local && version != null && !version.contains('$')}
+            <i class="bi bi-box-arrow-up-right text-muted small"></i>
+            {/if}
+        </div>
+        {#if description != null}<small class="text-muted d-block text-truncate">{description}</small>{/if}
+    </div>
+    <div class="text-end text-nowrap ms-3">
+        {#if scope != null}<span class="badge bg-info text-dark">{scope}</span>{/if}
+        {#if versionCount != null}<span class="badge bg-secondary">{versionCount} version{#if versionCount > 1}s{/if}</span>{/if}
+        {#if publishedAt != null}<br><small class="text-muted">{publishedAt.format()}</small>{/if}
+    </div>
+</div>

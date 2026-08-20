@@ -1,0 +1,130 @@
+{#include main}
+{#title}Using the Repositories - Subway{/title}
+{#moreStyles}
+<style>
+.code-block { position: relative; }
+.code-block .btn-copy {
+    position: absolute; top: 0.4rem; right: 0.4rem;
+    font-size: 0.75rem; padding: 0.15rem 0.5rem;
+}
+</style>
+{/moreStyles}
+{#moreScripts}
+<script>
+function copyBlock(btn) {
+    const text = btn.closest('.code-block').querySelector('code').textContent;
+    navigator.clipboard.writeText(text).then(() => {
+        btn.textContent = 'Copied!';
+        setTimeout(() => btn.textContent = 'Copy', 2000);
+    });
+}
+</script>
+{/moreScripts}
+<h1>Using the Repositories</h1>
+<p class="lead">Configure Maven to resolve dependencies from this Subway instance.</p>
+
+<div class="card mb-4">
+    <div class="card-header"><h5 class="mb-0">Repository URLs</h5></div>
+    <div class="card-body">
+        <table class="table table-sm mb-0">
+            <tbody>
+                <tr>
+                    <td><strong>Releases</strong></td>
+                    <td><code>{repoBaseUrl}/releases/</code></td>
+                    <td><a href="{uri:BrowseResource.releasesRoot()}" class="btn btn-sm btn-outline-primary">Browse</a></td>
+                </tr>
+                <tr>
+                    <td><strong>Snapshots</strong></td>
+                    <td><code>{repoBaseUrl}/snapshots/</code></td>
+                    <td><a href="{uri:BrowseResource.snapshotsRoot()}" class="btn btn-sm btn-outline-primary">Browse</a></td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><h5 class="mb-0">For all projects (settings.xml)</h5></div>
+    <div class="card-body">
+        <p>Add a profile to your <code>~/.m2/settings.xml</code> to make the repositories available to every project:</p>
+        <div class="code-block">
+            <pre><code>&lt;settings&gt;
+    &lt;profiles&gt;
+        &lt;profile&gt;
+            &lt;id&gt;subway&lt;/id&gt;
+            &lt;repositories&gt;
+                &lt;repository&gt;
+                    &lt;id&gt;subway-releases&lt;/id&gt;
+                    &lt;url&gt;{repoBaseUrl}/releases/&lt;/url&gt;
+                    &lt;releases&gt;&lt;enabled&gt;true&lt;/enabled&gt;&lt;/releases&gt;
+                    &lt;snapshots&gt;&lt;enabled&gt;false&lt;/enabled&gt;&lt;/snapshots&gt;
+                &lt;/repository&gt;
+                &lt;repository&gt;
+                    &lt;id&gt;subway-snapshots&lt;/id&gt;
+                    &lt;url&gt;{repoBaseUrl}/snapshots/&lt;/url&gt;
+                    &lt;releases&gt;&lt;enabled&gt;false&lt;/enabled&gt;&lt;/releases&gt;
+                    &lt;snapshots&gt;&lt;enabled&gt;true&lt;/enabled&gt;&lt;/snapshots&gt;
+                &lt;/repository&gt;
+            &lt;/repositories&gt;
+        &lt;/profile&gt;
+    &lt;/profiles&gt;
+    &lt;activeProfiles&gt;
+        &lt;activeProfile&gt;subway&lt;/activeProfile&gt;
+    &lt;/activeProfiles&gt;
+&lt;/settings&gt;</code></pre>
+            <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
+        </div>
+        <p class="text-muted mb-0">This adds both repositories globally. Maven will check them alongside Maven Central when resolving dependencies.</p>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><h5 class="mb-0">For a single project (pom.xml)</h5></div>
+    <div class="card-body">
+        <p>Add the repositories to your project's <code>pom.xml</code> to make them available only for that project:</p>
+        <div class="code-block">
+            <pre><code>&lt;repositories&gt;
+    &lt;repository&gt;
+        &lt;id&gt;subway-releases&lt;/id&gt;
+        &lt;url&gt;{repoBaseUrl}/releases/&lt;/url&gt;
+        &lt;releases&gt;&lt;enabled&gt;true&lt;/enabled&gt;&lt;/releases&gt;
+        &lt;snapshots&gt;&lt;enabled&gt;false&lt;/enabled&gt;&lt;/snapshots&gt;
+    &lt;/repository&gt;
+    &lt;repository&gt;
+        &lt;id&gt;subway-snapshots&lt;/id&gt;
+        &lt;url&gt;{repoBaseUrl}/snapshots/&lt;/url&gt;
+        &lt;releases&gt;&lt;enabled&gt;false&lt;/enabled&gt;&lt;/releases&gt;
+        &lt;snapshots&gt;&lt;enabled&gt;true&lt;/enabled&gt;&lt;/snapshots&gt;
+    &lt;/repository&gt;
+&lt;/repositories&gt;</code></pre>
+            <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
+        </div>
+        <p class="text-muted mb-0">This is checked into source control, so every developer building the project will resolve from Subway automatically.</p>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><h5 class="mb-0">Gradle</h5></div>
+    <div class="card-body">
+        <p>Add the repositories in your <code>build.gradle</code> or <code>settings.gradle</code>:</p>
+        <div class="code-block">
+            <pre><code>repositories {
+    maven {
+        name = "subwayReleases"
+        url = uri("{repoBaseUrl}/releases/")
+        mavenContent { releasesOnly() }
+    }
+    maven {
+        name = "subwaySnapshots"
+        url = uri("{repoBaseUrl}/snapshots/")
+        mavenContent { snapshotsOnly() }
+    }
+    mavenCentral()
+}</code></pre>
+            <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
+        </div>
+    </div>
+</div>
+
+<p>See the <a href="{uri:DocsResource.setup()}">publishing setup guide</a> for how to publish artifacts to Subway.</p>
+{/include}

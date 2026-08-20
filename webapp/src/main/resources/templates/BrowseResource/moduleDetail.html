@@ -9,7 +9,7 @@
     </ol>
 </nav>
 
-<h1>{module.artifactId}</h1>
+<h1>{module.artifactId} <small class="text-muted">{module.version}</small></h1>
 
 <div class="card mb-4">
     <div class="card-body">
@@ -19,13 +19,30 @@
                 <p>Artifact ID: <a href="/browse/module/{module.groupId}/{module.artifactId}"><code>{module.artifactId}</code></a></p>
                 <p>Version: <code>{module.version}</code></p>
                 <p>Packaging: <code>{module.packaging ?: 'jar'}</code></p>
+                {#if module.javaVersion}<p>Java: {module.javaVersion}</p>{/if}
+                {#if module.stagingRepository.deployedAt}<p>Published: {module.stagingRepository.deployedAt.format()}</p>{/if}
             </div>
             <div class="col-md-6">
                 {#if module.name}<p>Name: {module.name}</p>{/if}
                 {#if module.description}<p>Description: {module.description}</p>{/if}
-                {#if module.url}<p>URL: <a href="{module.url}">{module.url}</a></p>{/if}
-                {#if module.scmUrl}<p>SCM: <a href="{module.scmUrl}">{module.scmUrl}</a></p>{/if}
-                {#if module.javaVersion}<p>Java Version: {module.javaVersion}</p>{/if}
+                {#if module.url}
+                <p>
+                    <i class="bi bi-house me-1"></i>
+                    <a href="{module.url}">{module.url}</a>
+                </p>
+                {/if}
+                {#if module.scmUrl}
+                <p>
+                    {#if module.scmUrl.contains('github.com')}
+                    <img src="/icons/github.svg" width="14" height="14" alt="GitHub" class="me-1">
+                    {#else if module.scmUrl.contains('gitlab')}
+                    <img src="/icons/gitlab.svg" width="14" height="14" alt="GitLab" class="me-1">
+                    {#else}
+                    <i class="bi bi-code-slash me-1"></i>
+                    {/if}
+                    <a href="{module.scmUrl}">{module.scmUrl}</a>
+                </p>
+                {/if}
             </div>
         </div>
     </div>
@@ -56,52 +73,22 @@
         {#if dependencies.isEmpty}
         <p class="text-muted">No dependencies.</p>
         {#else}
-        <table class="table table-sm">
-            <thead>
-                <tr>
-                    <th>Group ID</th>
-                    <th>Artifact ID</th>
-                    <th>Version</th>
-                    <th>Scope</th>
-                </tr>
-            </thead>
-            <tbody>
-                {#for dep in dependencies}
-                <tr>
-                    <td>{#if dep.local}<a href="/browse/module/{dep.groupId}">{dep.groupId}</a>{#else}<a href="https://central.sonatype.com/namespace/{dep.groupId}" target="_blank">{dep.groupId}</a>{/if}</td>
-                    <td>{#if dep.local}<a href="/browse/module/{dep.groupId}/{dep.artifactId}">{dep.artifactId}</a>{#else}<a href="https://central.sonatype.com/artifact/{dep.groupId}/{dep.artifactId}" target="_blank">{dep.artifactId}</a>{/if}</td>
-                    <td>{#if dep.local}<a href="/browse/module/{dep.groupId}/{dep.artifactId}/{dep.version}">{dep.version}</a>{#else if dep.version && !dep.version.contains('$')}<a href="https://central.sonatype.com/artifact/{dep.groupId}/{dep.artifactId}/{dep.version}" target="_blank">{dep.version}</a>{#else}{dep.version}{/if}</td>
-                    <td>{dep.scope ?: 'compile'}</td>
-                </tr>
-                {/for}
-            </tbody>
-        </table>
+        <div class="list-group">
+            {#for dep in dependencies}
+            {#module-item groupId=dep.groupId artifactId=dep.artifactId version=dep.version local=dep.local scope=dep.scope /}
+            {/for}
+        </div>
         {/if}
     </div>
     <div class="tab-pane fade" id="tab-managed" role="tabpanel">
         {#if managedDependencies.isEmpty}
         <p class="text-muted">No managed dependencies.</p>
         {#else}
-        <table class="table table-sm">
-            <thead>
-                <tr>
-                    <th>Group ID</th>
-                    <th>Artifact ID</th>
-                    <th>Version</th>
-                    <th>Scope</th>
-                </tr>
-            </thead>
-            <tbody>
-                {#for dep in managedDependencies}
-                <tr>
-                    <td>{#if dep.local}<a href="/browse/module/{dep.groupId}">{dep.groupId}</a>{#else}<a href="https://central.sonatype.com/namespace/{dep.groupId}" target="_blank">{dep.groupId}</a>{/if}</td>
-                    <td>{#if dep.local}<a href="/browse/module/{dep.groupId}/{dep.artifactId}">{dep.artifactId}</a>{#else}<a href="https://central.sonatype.com/artifact/{dep.groupId}/{dep.artifactId}" target="_blank">{dep.artifactId}</a>{/if}</td>
-                    <td>{#if dep.local}<a href="/browse/module/{dep.groupId}/{dep.artifactId}/{dep.version}">{dep.version}</a>{#else if dep.version && !dep.version.contains('$')}<a href="https://central.sonatype.com/artifact/{dep.groupId}/{dep.artifactId}/{dep.version}" target="_blank">{dep.version}</a>{#else}{dep.version}{/if}</td>
-                    <td>{dep.scope ?: 'compile'}</td>
-                </tr>
-                {/for}
-            </tbody>
-        </table>
+        <div class="list-group">
+            {#for dep in managedDependencies}
+            {#module-item groupId=dep.groupId artifactId=dep.artifactId version=dep.version local=dep.local scope=dep.scope /}
+            {/for}
+        </div>
         {/if}
     </div>
     <div class="tab-pane fade" id="tab-files" role="tabpanel">

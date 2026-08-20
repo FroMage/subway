@@ -12,19 +12,17 @@ import io.quarkus.qute.TemplateInstance;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.core.Context;
+import jakarta.ws.rs.core.UriInfo;
 
 import model.ModuleMetadata;
 
-import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.resteasy.reactive.RestQuery;
 
 public class PublicResource extends Controller {
 
-    @ConfigProperty(name = "quarkus.http.host", defaultValue = "localhost")
-    String httpHost;
-
-    @ConfigProperty(name = "quarkus.http.port", defaultValue = "8080")
-    int httpPort;
+    @Context
+    UriInfo uriInfo;
 
     @CheckedTemplate
     static class Templates {
@@ -39,7 +37,7 @@ public class PublicResource extends Controller {
     @Path("/")
     @Transactional
     public TemplateInstance index(@RestQuery String q) {
-        String repoBaseUrl = "http://" + httpHost + ":" + httpPort + "/repo";
+        String repoBaseUrl = uriInfo.getBaseUri().resolve("repo").toString();
 
         List<SearchResult> results = null;
         if (q != null && !q.isBlank()) {

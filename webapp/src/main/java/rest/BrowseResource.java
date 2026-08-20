@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -59,7 +60,7 @@ public class BrowseResource extends Controller {
                 List<ModuleVersionSummary> modules);
 
         public static native TemplateInstance moduleVersions(String groupId, String artifactId,
-                List<ModuleMetadata> versions);
+                List<ModuleVersionInfo> versions);
     }
 
     public record EnrichedDep(String groupId, String artifactId, String version,
@@ -67,7 +68,11 @@ public class BrowseResource extends Controller {
     }
 
     public record ModuleVersionSummary(String artifactId, String latestVersion,
-            String description, int versionCount) {
+            String description, int versionCount, LocalDateTime publishedAt) {
+    }
+
+    public record ModuleVersionInfo(String version, String packaging, String description,
+            boolean snapshot, LocalDateTime publishedAt) {
     }
 
     public record FileEntry(String name, String fullPath, boolean directory, boolean viewable,
@@ -93,10 +98,12 @@ public class BrowseResource extends Controller {
 
         List<ModuleVersionSummary> modules = new ArrayList<>();
         for (var entry : byArtifact.entrySet()) {
-            List<ModuleMetadata> versions = entry.getValue();
-            ModuleMetadata latest = versions.get(versions.size() - 1);
+            Map<String, ModuleMetadata> uniqueVersions = deduplicateVersions(entry.getValue());
+            ModuleMetadata latest = new ArrayList<>(uniqueVersions.values())
+                    .get(uniqueVersions.size() - 1);
             modules.add(new ModuleVersionSummary(entry.getKey(), latest.version,
-                    latest.description, versions.size()));
+                    latest.description, uniqueVersions.size(),
+                    latest.stagingRepository.deployedAt));
         }
 
         return Templates.modulesByGroup(groupId, modules);
@@ -105,14 +112,33 @@ public class BrowseResource extends Controller {
     @jakarta.ws.rs.Path("/module/{groupId}/{artifactId}")
     @Transactional
     public TemplateInstance moduleVersions(@RestPath String groupId, @RestPath String artifactId) {
-        List<ModuleMetadata> versions = ModuleMetadata.findPublishedByGroupIdAndArtifactId(
+        List<ModuleMetadata> all = ModuleMetadata.findPublishedByGroupIdAndArtifactId(
                 groupId, artifactId);
-        if (versions.isEmpty()) {
+        if (all.isEmpty()) {
             redirect(PublicResource.class).index(null);
             return null;
         }
 
+        Map<String, ModuleMetadata> uniqueVersions = deduplicateVersions(all);
+        List<ModuleVersionInfo> versions = uniqueVersions.values().stream()
+                .map(m -> new ModuleVersionInfo(m.version, m.packaging, m.description,
+                        m.version.endsWith("-SNAPSHOT"), m.stagingRepository.deployedAt))
+                .toList();
+
         return Templates.moduleVersions(groupId, artifactId, versions);
+    }
+
+    private Map<String, ModuleMetadata> deduplicateVersions(List<ModuleMetadata> modules) {
+        Map<String, ModuleMetadata> unique = new LinkedHashMap<>();
+        for (ModuleMetadata m : modules) {
+            ModuleMetadata existing = unique.get(m.version);
+            if (existing == null || (m.stagingRepository.deployedAt != null
+                    && (existing.stagingRepository.deployedAt == null
+                    || m.stagingRepository.deployedAt.isAfter(existing.stagingRepository.deployedAt)))) {
+                unique.put(m.version, m);
+            }
+        }
+        return unique;
     }
 
     @jakarta.ws.rs.Path("/module/{groupId}/{artifactId}/{version}")
