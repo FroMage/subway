@@ -7,10 +7,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import io.quarkiverse.renarde.Controller;
 import io.quarkus.qute.CheckedTemplate;
@@ -21,7 +19,6 @@ import jakarta.transaction.Transactional;
 import jakarta.ws.rs.core.Response;
 
 import model.ModuleMetadata;
-import model.StagingFile;
 
 import org.jboss.logging.Logger;
 import org.jboss.resteasy.reactive.RestPath;
@@ -147,32 +144,39 @@ public class BrowseResource extends Controller {
         }
 
         boolean snapshot = "snapshots".equals(repoType);
-        String prefix = path.isEmpty() ? "" : path + "/";
-        List<StagingFile> files = StagingFile.findPublishedByPathPrefixAndType(prefix, snapshot);
+        Path dirPath = storage.getRepoRoot(snapshot);
+        if (!path.isEmpty()) {
+            dirPath = dirPath.resolve(path);
+        }
 
-        Set<String> seenDirs = new LinkedHashSet<>();
         List<FileEntry> entries = new ArrayList<>();
-
-        for (StagingFile sf : files) {
-            String relativePath = prefix.isEmpty() ? sf.path : sf.path.substring(prefix.length());
-            int slashIndex = relativePath.indexOf('/');
-            if (slashIndex >= 0) {
-                String dirName = relativePath.substring(0, slashIndex);
-                if (seenDirs.add(dirName)) {
-                    String fullDirPath = prefix + dirName;
-                    entries.add(new FileEntry(dirName, fullDirPath, true, false, 0));
-                }
-            } else {
-                entries.add(new FileEntry(relativePath, sf.path, false,
-                        isTextFile(relativePath), sf.size));
+        if (Files.isDirectory(dirPath)) {
+            try (var stream = Files.list(dirPath)) {
+                stream.forEach(p -> {
+                    String name = p.getFileName().toString();
+                    String fullPath = path.isEmpty() ? name : path + "/" + name;
+                    if (Files.isDirectory(p)) {
+                        entries.add(new FileEntry(name, fullPath, true, false, 0));
+                    } else {
+                        try {
+                            long size = Files.size(p);
+                            entries.add(new FileEntry(name, fullPath, false,
+                                    isTextFile(name), size));
+                        } catch (IOException e) {
+                            log.debugf("Skipping unreadable file: %s", p);
+                        }
+                    }
+                });
+            } catch (IOException e) {
+                log.warnf("Failed to list directory: %s", dirPath);
             }
         }
 
         entries.sort(Comparator.comparing((FileEntry e) -> !e.directory())
                 .thenComparing(FileEntry::name));
 
-        List<BreadcrumbEntry> breadcrumbs = buildBreadcrumbs(
-                prefix.endsWith("/") ? prefix.substring(0, prefix.length() - 1) : prefix);
+        String currentPath = path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+        List<BreadcrumbEntry> breadcrumbs = buildBreadcrumbs(currentPath);
         return Templates.files(repoType, entries, breadcrumbs, path);
     }
 
@@ -182,24 +186,25 @@ public class BrowseResource extends Controller {
         }
 
         boolean snapshot = "snapshots".equals(repoType);
-        StagingFile sf = StagingFile.findPublishedByPathAndType(filePath, snapshot);
-        if (sf == null) {
+        Path file = storage.getRepoRoot(snapshot).resolve(filePath);
+        if (!Files.isRegularFile(file)) {
             return index();
         }
 
         String fileName = filePath.substring(filePath.lastIndexOf('/') + 1);
+        long fileSize;
+        try {
+            fileSize = Files.size(file);
+        } catch (IOException e) {
+            return index();
+        }
 
         String content = null;
-        if (isTextFile(fileName) && sf.size < 1024 * 1024) {
-            Path file = storage.getRepoRoot(snapshot).resolve(filePath);
-            if (Files.isRegularFile(file)) {
-                try {
-                    content = Files.readString(file, StandardCharsets.UTF_8);
-                } catch (IOException e) {
-                    log.warnf("Failed to read file for display: %s — %s", file, e.getMessage());
-                }
-            } else {
-                log.warnf("File not found on disk for display: %s (StagingFile exists with size %d)", file, sf.size);
+        if (isTextFile(fileName) && fileSize < 1024 * 1024) {
+            try {
+                content = Files.readString(file, StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                log.warnf("Failed to read file for display: %s — %s", file, e.getMessage());
             }
         }
 
@@ -208,7 +213,7 @@ public class BrowseResource extends Controller {
                 : "";
 
         List<BreadcrumbEntry> breadcrumbs = buildBreadcrumbs(filePath);
-        return Templates.viewFile(repoType, filePath, fileName, content, sf.size,
+        return Templates.viewFile(repoType, filePath, fileName, content, fileSize,
                 breadcrumbs, parentPath);
     }
 

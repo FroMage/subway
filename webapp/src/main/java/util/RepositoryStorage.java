@@ -2,16 +2,22 @@ package util;
 
 import java.io.IOException;
 import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import jakarta.enterprise.context.ApplicationScoped;
@@ -87,6 +93,7 @@ public class RepositoryStorage {
             Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
             Files.write(tmp, file.content);
             Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            generateHashFiles(target, file.content);
         }
 
         Set<String> updatedModules = new LinkedHashSet<>();
@@ -100,6 +107,9 @@ public class RepositoryStorage {
 
         for (String moduleDir : updatedModules) {
             updateMavenMetadata(repoRoot, moduleDir);
+            if (isSnapshot) {
+                updateSnapshotVersionMetadata(repoRoot, moduleDir);
+            }
         }
 
         log.infof("Published %d files to %s repository: %s",
@@ -157,7 +167,10 @@ public class RepositoryStorage {
         sw.write("  </versioning>\n");
         sw.write("</metadata>\n");
 
-        writeAtomically(moduleBase.resolve("maven-metadata.xml"), sw.toString().getBytes());
+        byte[] metadataBytes = sw.toString().getBytes(StandardCharsets.UTF_8);
+        Path metadataPath = moduleBase.resolve("maven-metadata.xml");
+        writeAtomically(metadataPath, metadataBytes);
+        generateHashFiles(metadataPath, metadataBytes);
     }
 
     private void writeAtomically(Path target, byte[] content) throws IOException {
@@ -187,6 +200,103 @@ public class RepositoryStorage {
             return Integer.parseInt(s);
         } catch (NumberFormatException e) {
             return 0;
+        }
+    }
+
+    private static final Pattern SNAPSHOT_TS_PATTERN =
+            Pattern.compile(".*-(\\d{8}\\.\\d{6})-(\\d+)\\..+");
+
+    private void updateSnapshotVersionMetadata(Path repoRoot, String moduleDir) throws IOException {
+        Path moduleBase = repoRoot.resolve(moduleDir);
+        if (!Files.isDirectory(moduleBase)) {
+            return;
+        }
+
+        String[] parts = moduleDir.split("/");
+        String artifactId = parts[parts.length - 1];
+        StringBuilder groupId = new StringBuilder();
+        for (int i = 0; i < parts.length - 1; i++) {
+            if (i > 0) groupId.append('.');
+            groupId.append(parts[i]);
+        }
+
+        try (var dirs = Files.list(moduleBase)) {
+            dirs.filter(Files::isDirectory)
+                    .filter(p -> p.getFileName().toString().endsWith("-SNAPSHOT"))
+                    .forEach(versionDir -> {
+                        try {
+                            writeSnapshotVersionMetadata(versionDir, groupId.toString(),
+                                    artifactId, versionDir.getFileName().toString());
+                        } catch (IOException e) {
+                            log.warnf("Failed to update snapshot version metadata: %s", versionDir);
+                        }
+                    });
+        }
+    }
+
+    private void writeSnapshotVersionMetadata(Path versionDir, String groupIdStr,
+            String artifactId, String baseVersion) throws IOException {
+        Pattern tsPattern = Pattern.compile(
+                Pattern.quote(artifactId) + "-(\\d{8}\\.\\d{6})-(\\d+)\\..+");
+
+        String latestTimestamp = null;
+        int latestBuild = 0;
+
+        try (var fileStream = Files.list(versionDir)) {
+            for (Path file : (Iterable<Path>) fileStream::iterator) {
+                if (!Files.isRegularFile(file)) continue;
+                Matcher m = tsPattern.matcher(file.getFileName().toString());
+                if (m.matches()) {
+                    String ts = m.group(1);
+                    int bn = Integer.parseInt(m.group(2));
+                    if (bn > latestBuild || (bn == latestBuild && ts.compareTo(latestTimestamp) > 0)) {
+                        latestTimestamp = ts;
+                        latestBuild = bn;
+                    }
+                }
+            }
+        }
+
+        if (latestTimestamp == null) {
+            return;
+        }
+
+        StringWriter sw = new StringWriter();
+        sw.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+        sw.write("<metadata>\n");
+        sw.write("  <groupId>" + groupIdStr + "</groupId>\n");
+        sw.write("  <artifactId>" + artifactId + "</artifactId>\n");
+        sw.write("  <version>" + baseVersion + "</version>\n");
+        sw.write("  <versioning>\n");
+        sw.write("    <snapshot>\n");
+        sw.write("      <timestamp>" + latestTimestamp + "</timestamp>\n");
+        sw.write("      <buildNumber>" + latestBuild + "</buildNumber>\n");
+        sw.write("    </snapshot>\n");
+        sw.write("    <lastUpdated>" + latestTimestamp.replace(".", "") + "</lastUpdated>\n");
+        sw.write("  </versioning>\n");
+        sw.write("</metadata>\n");
+
+        byte[] metadataBytes = sw.toString().getBytes(StandardCharsets.UTF_8);
+        Path metadataPath = versionDir.resolve("maven-metadata.xml");
+        writeAtomically(metadataPath, metadataBytes);
+        generateHashFiles(metadataPath, metadataBytes);
+    }
+
+    private void generateHashFiles(Path target, byte[] content) throws IOException {
+        writeHash(target, content, "MD5", ".md5");
+        writeHash(target, content, "SHA-1", ".sha1");
+        writeHash(target, content, "SHA-256", ".sha256");
+        writeHash(target, content, "SHA-512", ".sha512");
+    }
+
+    private void writeHash(Path target, byte[] content, String algorithm, String suffix)
+            throws IOException {
+        try {
+            MessageDigest digest = MessageDigest.getInstance(algorithm);
+            String hash = HexFormat.of().formatHex(digest.digest(content));
+            writeAtomically(Path.of(target + suffix), hash.getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException e) {
+            throw new RuntimeException(e);
         }
     }
 

@@ -13,6 +13,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import io.quarkus.subway.client.CommitResult;
 import io.quarkus.subway.client.ManifestEntry;
@@ -178,12 +180,19 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
         return entries;
     }
 
+    private static final Pattern TIMESTAMPED_SNAPSHOT =
+            Pattern.compile("(.*)-\\d{8}\\.\\d{6}-\\d+$");
+
     static String artifactPath(Artifact artifact) {
+        String version = artifact.getVersion();
+        Matcher m = TIMESTAMPED_SNAPSHOT.matcher(version);
+        String dirVersion = m.matches() ? m.group(1) + "-SNAPSHOT" : version;
+
         StringBuilder sb = new StringBuilder();
         sb.append(artifact.getGroupId().replace('.', '/'));
         sb.append('/').append(artifact.getArtifactId());
-        sb.append('/').append(artifact.getVersion());
-        sb.append('/').append(artifact.getArtifactId()).append('-').append(artifact.getVersion());
+        sb.append('/').append(dirVersion);
+        sb.append('/').append(artifact.getArtifactId()).append('-').append(version);
         if (artifact.getClassifier() != null && !artifact.getClassifier().isEmpty()) {
             sb.append('-').append(artifact.getClassifier());
         }
