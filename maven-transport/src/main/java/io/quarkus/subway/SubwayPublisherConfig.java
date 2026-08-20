@@ -2,7 +2,10 @@ package io.quarkus.subway;
 
 import eu.maveniverse.maven.njord.shared.SessionConfig;
 
+import org.eclipse.aether.RepositorySystemSession;
+import org.eclipse.aether.repository.Authentication;
 import org.eclipse.aether.repository.AuthenticationContext;
+import org.eclipse.aether.repository.AuthenticationSelector;
 import org.eclipse.aether.repository.RemoteRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,12 +48,33 @@ public class SubwayPublisherConfig {
     }
 
     private static String getServerPassword(SessionConfig config) {
+        RepositorySystemSession session = config.session();
+        log.info("Subway: session type = {}", session.getClass().getName());
+
+        AuthenticationSelector selector = session.getAuthenticationSelector();
+        log.info("Subway: authSelector type = {}", selector != null ? selector.getClass().getName() : "null");
+
         RemoteRepository repo = new RemoteRepository.Builder(SERVER_ID, "default", "https://dummy").build();
-        try (AuthenticationContext ctx = AuthenticationContext.forRepository(config.session(), repo)) {
+
+        if (selector != null) {
+            Authentication auth = selector.getAuthentication(repo);
+            log.info("Subway: auth for server '{}' = {}", SERVER_ID,
+                    auth != null ? auth.getClass().getName() : "null");
+        }
+
+        try (AuthenticationContext ctx = AuthenticationContext.forRepository(session, repo)) {
+            log.info("Subway: AuthenticationContext = {}", ctx != null ? "present" : "null");
             if (ctx != null) {
-                return ctx.get(AuthenticationContext.PASSWORD);
+                String password = ctx.get(AuthenticationContext.PASSWORD);
+                log.info("Subway: password from context = {}", password != null ? "(set, length=" + password.length() + ")" : "null");
+                return password;
             }
         }
+
+        log.info("Subway: also checking serverConfiguration('{}')...", SERVER_ID);
+        config.serverConfiguration(SERVER_ID).ifPresent(m ->
+                log.info("Subway: serverConfiguration keys = {}", m.keySet()));
+
         return null;
     }
 
