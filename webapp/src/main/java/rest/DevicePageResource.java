@@ -9,6 +9,7 @@ import io.quarkus.security.Authenticated;
 
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
+import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 
@@ -39,9 +40,15 @@ public class DevicePageResource extends ControllerWithUser<User> {
         return Templates.device(getUser(), null, null, null);
     }
 
-    @Path("/{userCode}")
+    @Path("/{userCode: [A-Za-z]{4}-[0-9]{4}}")
     public TemplateInstance deviceWithCode(@PathParam("userCode") String userCode) {
         return Templates.device(getUser(), userCode, null, null);
+    }
+
+    @GET
+    @Path("/approve")
+    public TemplateInstance approveGet() {
+        return Templates.device(getUser(), null, null, null);
     }
 
     @POST
