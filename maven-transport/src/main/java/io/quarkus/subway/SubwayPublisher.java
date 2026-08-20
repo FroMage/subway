@@ -7,6 +7,7 @@ import eu.maveniverse.maven.njord.shared.store.ArtifactStore;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -49,9 +50,9 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
 
     @Override
     protected void doPublish(ArtifactStore store) throws IOException {
-        String releaseId = store.name();
         Map<String, byte[]> signatures = signArtifacts(store);
         List<ManifestEntry> manifest = buildManifest(store, signatures);
+        String releaseId = store.name() + "-" + manifestHash(manifest);
         TerminalProgress progress = new TerminalProgress();
 
         try (SubwayClient client = new SubwayClient(config.serverTarget(), config.token())) {
@@ -178,6 +179,16 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
         }
 
         return entries;
+    }
+
+    private static String manifestHash(List<ManifestEntry> manifest) {
+        StringBuilder sb = new StringBuilder();
+        manifest.stream()
+                .map(e -> e.path() + ":" + e.sha256())
+                .sorted()
+                .forEach(s -> sb.append(s).append('\n'));
+        return SubwayClient.sha256Hex(
+                sb.toString().getBytes(StandardCharsets.UTF_8)).substring(0, 8);
     }
 
     private static final Pattern TIMESTAMPED_SNAPSHOT =

@@ -28,7 +28,6 @@ import io.smallrye.mutiny.infrastructure.Infrastructure;
 import io.vertx.ext.web.RoutingContext;
 
 import model.GpgKey;
-import model.ModuleMetadata;
 import model.StagingFile;
 import model.StagingRepository;
 import model.StagingRepository.StagingStatus;
@@ -81,30 +80,6 @@ public class UploadResource {
         String releaseId = request.releaseId();
 
         StagingRepository repo = StagingRepository.findByReleaseId(releaseId);
-
-        if (repo != null && (repo.status == StagingStatus.PUBLISHED
-                || repo.status == StagingStatus.FAILED)) {
-            ModuleMetadata.delete("stagingRepository", repo);
-            StagingFile.delete("stagingRepository", repo);
-            repo.status = StagingStatus.OPEN;
-            repo.createdAt = LocalDateTime.now();
-            repo.deployedAt = null;
-            repo.errorsJson = null;
-
-            for (ManifestInfo entry : request.entries()) {
-                StagingFile sf = new StagingFile();
-                sf.stagingRepository = repo;
-                sf.path = entry.path();
-                sf.size = entry.size();
-                sf.sha256 = entry.sha256();
-                sf.persist();
-            }
-
-            log.infof("v2 negotiate: release '%s', %d entries, need all (re-deploy)",
-                    releaseId, request.entries().size());
-            return new NegotiateResponse(true, List.of(), 0);
-        }
-
         if (repo == null) {
             User user = routingContext.get("authenticatedUser");
 
