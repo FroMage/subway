@@ -54,7 +54,8 @@ public class BrowseResource extends Controller {
                 List<EnrichedDep> dependencies,
                 List<EnrichedDep> managedDependencies,
                 List<MavenMetadataExtractor.LicenseInfo> licenses,
-                List<FileEntry> files, String browsePath, boolean snapshot);
+                List<FileEntry> files, String browsePath, boolean snapshot,
+                List<DependentModule> dependents);
 
         public static native TemplateInstance modulesByGroup(String groupId,
                 List<ModuleVersionSummary> modules);
@@ -77,6 +78,9 @@ public class BrowseResource extends Controller {
 
     public record FileEntry(String name, String fullPath, boolean directory, boolean viewable,
             long size) {
+    }
+
+    public record DependentModule(String groupId, String artifactId, String version) {
     }
 
     public record BreadcrumbEntry(String name, String path) {
@@ -188,8 +192,15 @@ public class BrowseResource extends Controller {
         List<EnrichedDep> enrichedDeps = enrichDeps(dependencies, localGavs);
         List<EnrichedDep> enrichedManaged = enrichDeps(managedDependencies, localGavs);
 
+        Map<String, DependentModule> depMap = new LinkedHashMap<>();
+        for (ModuleMetadata dep : ModuleMetadata.findPublishedDependents(groupId, artifactId)) {
+            String key = dep.groupId + ":" + dep.artifactId + ":" + dep.version;
+            depMap.putIfAbsent(key, new DependentModule(dep.groupId, dep.artifactId, dep.version));
+        }
+        List<DependentModule> dependents = new ArrayList<>(depMap.values());
+
         return Templates.moduleDetail(module, enrichedDeps, enrichedManaged,
-                licenses, files, browsePath, snapshot);
+                licenses, files, browsePath, snapshot, dependents);
     }
 
     private Set<String> collectLocalGavs(List<MavenMetadataExtractor.DepInfo> deps,

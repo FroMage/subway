@@ -62,6 +62,9 @@ public class UploadsResource extends ControllerWithUser<User> {
             String type, String scope, String classifier, boolean optional, boolean local) {
     }
 
+    public record DependentModule(String groupId, String artifactId, String version) {
+    }
+
     @CheckedTemplate
     static class Templates {
         public static native TemplateInstance list(User user, List<UploadSummary> uploads);
@@ -79,7 +82,8 @@ public class UploadsResource extends ControllerWithUser<User> {
                 List<EnrichedDep> managedDependencies,
                 List<MavenMetadataExtractor.LicenseInfo> licenses,
                 List<DirectoryEntry> files, Long parentModuleId, boolean published,
-                boolean snapshot, String browsePath);
+                boolean snapshot, String browsePath,
+                List<DependentModule> dependents);
     }
 
     public TemplateInstance list() {
@@ -268,8 +272,15 @@ public class UploadsResource extends ControllerWithUser<User> {
             }
         }
 
+        Map<String, DependentModule> depMap = new java.util.LinkedHashMap<>();
+        for (ModuleMetadata dep : ModuleMetadata.findPublishedDependents(module.groupId, module.artifactId)) {
+            String key = dep.groupId + ":" + dep.artifactId + ":" + dep.version;
+            depMap.putIfAbsent(key, new DependentModule(dep.groupId, dep.artifactId, dep.version));
+        }
+        List<DependentModule> dependents = new ArrayList<>(depMap.values());
+
         return Templates.moduleDetail(getUser(), summary, module, enrichedDeps, enrichedManaged,
-                licenses, files, parentModuleId, published, snapshot, browsePath);
+                licenses, files, parentModuleId, published, snapshot, browsePath, dependents);
     }
 
     private Set<String> collectLocalGavs(List<MavenMetadataExtractor.DepInfo> deps,

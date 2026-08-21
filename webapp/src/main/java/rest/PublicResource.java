@@ -27,11 +27,16 @@ public class PublicResource extends Controller {
     @CheckedTemplate
     static class Templates {
         public static native TemplateInstance index(String repoBaseUrl, String q,
-                List<SearchResult> results);
+                List<SearchResult> results, long publishedCount,
+                List<RecentModule> recentModules);
     }
 
     public record SearchResult(String groupId, String artifactId, String latestVersion,
             String description, boolean snapshot) {
+    }
+
+    public record RecentModule(String groupId, String artifactId, String version,
+            String description, boolean snapshot, java.time.LocalDateTime publishedAt) {
     }
 
     @Path("/")
@@ -53,6 +58,20 @@ public class PublicResource extends Controller {
             results = new ArrayList<>(deduplicated.values());
         }
 
-        return Templates.index(repoBaseUrl, q, results);
+        long publishedCount = ModuleMetadata.countPublished();
+
+        Map<String, RecentModule> recentDeduplicated = new LinkedHashMap<>();
+        for (ModuleMetadata m : ModuleMetadata.findRecentPublished(30)) {
+            boolean snapshot = m.version != null && m.version.endsWith("-SNAPSHOT");
+            String key = m.groupId + ":" + m.artifactId + ":" + m.version;
+            recentDeduplicated.putIfAbsent(key, new RecentModule(m.groupId, m.artifactId,
+                    m.version, m.description, snapshot, m.stagingRepository.deployedAt));
+            if (recentDeduplicated.size() >= 10) {
+                break;
+            }
+        }
+        List<RecentModule> recentModules = new ArrayList<>(recentDeduplicated.values());
+
+        return Templates.index(repoBaseUrl, q, results, publishedCount, recentModules);
     }
 }

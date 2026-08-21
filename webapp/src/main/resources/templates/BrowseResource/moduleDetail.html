@@ -65,6 +65,9 @@
         <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-managed" type="button" role="tab">Managed Dependencies{#if !managedDependencies.isEmpty} <span class="badge bg-secondary">{managedDependencies.size}</span>{/if}</button>
     </li>
     <li class="nav-item" role="presentation">
+        <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-dependents" type="button" role="tab">Dependents{#if !dependents.isEmpty} <span class="badge bg-secondary">{dependents.size}</span>{/if}</button>
+    </li>
+    <li class="nav-item" role="presentation">
         <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-files" type="button" role="tab">Published Files{#if !files.isEmpty} <span class="badge bg-secondary">{files.size}</span>{/if}</button>
     </li>
 </ul>
@@ -87,6 +90,17 @@
         <div class="list-group">
             {#for dep in managedDependencies}
             {#module-item groupId=dep.groupId artifactId=dep.artifactId version=dep.version local=dep.local scope=dep.scope /}
+            {/for}
+        </div>
+        {/if}
+    </div>
+    <div class="tab-pane fade" id="tab-dependents" role="tabpanel">
+        {#if dependents.isEmpty}
+        <p class="text-muted">No published modules depend on this artifact.</p>
+        {#else}
+        <div class="list-group">
+            {#for dep in dependents}
+            {#module-item groupId=dep.groupId artifactId=dep.artifactId version=dep.version local=true /}
             {/for}
         </div>
         {/if}

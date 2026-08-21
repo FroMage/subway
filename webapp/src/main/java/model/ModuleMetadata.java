@@ -60,6 +60,16 @@ public class ModuleMetadata extends PanacheEntity {
                 StagingRepository.StagingStatus.PUBLISHED).list();
     }
 
+    public static long countPublished() {
+        return count("stagingRepository.status = ?1",
+                StagingRepository.StagingStatus.PUBLISHED);
+    }
+
+    public static List<ModuleMetadata> findRecentPublished(int limit) {
+        return find("stagingRepository.status = ?1 order by stagingRepository.deployedAt desc",
+                StagingRepository.StagingStatus.PUBLISHED).page(0, limit).list();
+    }
+
     public static List<ModuleMetadata> searchPublished(String query) {
         String pattern = "%" + query.toLowerCase() + "%";
         return find("stagingRepository.status = ?1 and (lower(groupId) like ?2 or lower(artifactId) like ?2) order by groupId, artifactId, version",
@@ -79,6 +89,14 @@ public class ModuleMetadata extends PanacheEntity {
     public static List<ModuleMetadata> findPublishedByGroupIdAndArtifactId(String groupId, String artifactId) {
         return find("stagingRepository.status = ?1 and groupId = ?2 and artifactId = ?3 order by version",
                 StagingRepository.StagingStatus.PUBLISHED, groupId, artifactId).list();
+    }
+
+    public static List<ModuleMetadata> findPublishedDependents(String groupId, String artifactId) {
+        return find("stagingRepository.status = ?1 and "
+                        + "(dependenciesJson like ?2 or managedDependenciesJson like ?2) "
+                        + "order by groupId, artifactId, version",
+                StagingRepository.StagingStatus.PUBLISHED,
+                "%\"groupId\":\"" + groupId + "\",\"artifactId\":\"" + artifactId + "\"%").list();
     }
 
     public static ModuleMetadata findByRepositoryAndId(StagingRepository repo, long moduleId) {

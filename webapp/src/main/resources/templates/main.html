@@ -20,7 +20,11 @@
               <span class="navbar-toggler-icon"></span>
             </button>
             <div class="collapse navbar-collapse" id="navbarNav">
-              <ul class="navbar-nav ms-auto">
+              <form class="d-flex me-auto ms-3" method="get" action="/" role="search">
+                  <input class="form-control form-control-sm me-2" type="search" name="q" placeholder="Search artifacts..." aria-label="Search" style="width: 220px;">
+                  <button class="btn btn-sm btn-outline-light" type="submit">Search</button>
+              </form>
+              <ul class="navbar-nav">
                 <li class="nav-item dropdown">
                     <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown" id="docsLink">Docs</a>
                     <ul class="dropdown-menu">

@@ -26,7 +26,15 @@ function validateSearch(form) {
 <h1 class="mb-4">Subway</h1>
 
 <div class="row mb-4">
-    <div class="col-md-6 mb-3">
+    <div class="col-md-4 mb-3">
+        <div class="card h-100 text-center">
+            <div class="card-body">
+                <h2 class="display-6 mb-1">{publishedCount}</h2>
+                <p class="text-muted mb-0">published artifact{#if publishedCount != 1}s{/if}</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4 mb-3">
         <div class="card h-100">
             <div class="card-body">
                 <h5 class="card-title">Releases</h5>
@@ -39,7 +47,7 @@ function validateSearch(form) {
             </div>
         </div>
     </div>
-    <div class="col-md-6 mb-3">
+    <div class="col-md-4 mb-3">
         <div class="card h-100">
             <div class="card-body">
                 <h5 class="card-title">Snapshots</h5>
@@ -66,6 +74,19 @@ function validateSearch(form) {
         </form>
     </div>
 </div>
+
+{#if results == null && !recentModules.isEmpty}
+<div class="card mb-4">
+    <div class="card-header">
+        <h5 class="mb-0">Recently published</h5>
+    </div>
+    <div class="list-group list-group-flush">
+        {#for m in recentModules}
+        {#module-item groupId=m.groupId artifactId=m.artifactId version=m.version description=m.description local=true publishedAt=m.publishedAt /}
+        {/for}
+    </div>
+</div>
+{/if}
 
 {#if results != null}
 <div class="card">
