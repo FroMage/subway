@@ -209,10 +209,11 @@ public class MavenMetadataExtractor {
             }
             unavailableGavs.add(gavKey);
         }
-        for (Map.Entry<String, List<DepToCheck>> entry : depsByGav.entrySet()) {
-            if (unavailableGavs.contains(entry.getKey())) {
-                for (DepToCheck dtc : entry.getValue()) {
-                    errors.add(dtc.moduleGav + " depends on " + entry.getKey()
+        for (String gavKey : unavailableGavs) {
+            Set<String> reportedModules = new HashSet<>();
+            for (DepToCheck dtc : depsByGav.get(gavKey)) {
+                if (reportedModules.add(dtc.moduleGav)) {
+                    errors.add(dtc.moduleGav + " depends on " + gavKey
                             + " which is not available");
                 }
             }
@@ -236,7 +237,11 @@ public class MavenMetadataExtractor {
                 continue;
             }
             String gav = model.getGroupId() + ":" + model.getArtifactId() + ":" + model.getVersion();
-            String ext = "jar".equals(packaging) ? "jar" : packaging;
+            String ext = switch (packaging) {
+                case "maven-plugin", "maven-archetype", "ejb", "ejb3",
+                        "java-source", "javadoc", "bundle" -> "jar";
+                default -> packaging;
+            };
             if (!hasArtifact(model, "." + ext, allPaths)) {
                 errors.add(gav + " is missing required artifact: " + ext);
             }
@@ -511,34 +516,51 @@ public class MavenMetadataExtractor {
             return Set.of();
         }
 
-        Map<String, CompletableFuture<Boolean>> futures = new LinkedHashMap<>();
-        for (String gavKey : gavKeys) {
-            String[] parts = gavKey.split(":");
-            String path = toArtifactPath(parts[0], parts[1], parts[2], "jar");
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(MAVEN_CENTRAL + path))
-                    .method("HEAD", HttpRequest.BodyPublishers.noBody())
-                    .timeout(Duration.ofSeconds(15))
-                    .build();
-            futures.put(gavKey, httpClient.sendAsync(request,
-                            HttpResponse.BodyHandlers.discarding())
-                    .thenApply(resp -> resp.statusCode() == 200)
-                    .exceptionally(e -> false));
+        int total = gavKeys.size();
+        int current = 0;
+        int failed = 0;
+        Set<String> found = new HashSet<>();
+        List<String> gavList = new ArrayList<>(gavKeys);
+        int batchSize = 50;
+
+        for (int i = 0; i < gavList.size(); i += batchSize) {
+            List<String> batch = gavList.subList(i, Math.min(i + batchSize, gavList.size()));
+            Map<String, CompletableFuture<HttpResponse<Void>>> futures = new LinkedHashMap<>();
+            for (String gavKey : batch) {
+                String[] parts = gavKey.split(":");
+                String path = toArtifactPath(parts[0], parts[1], parts[2], "pom");
+                HttpRequest request = HttpRequest.newBuilder()
+                        .uri(URI.create(MAVEN_CENTRAL + path))
+                        .method("HEAD", HttpRequest.BodyPublishers.noBody())
+                        .timeout(Duration.ofSeconds(15))
+                        .build();
+                futures.put(gavKey, httpClient.sendAsync(request,
+                        HttpResponse.BodyHandlers.discarding()));
+            }
+
+            for (Map.Entry<String, CompletableFuture<HttpResponse<Void>>> entry : futures.entrySet()) {
+                current++;
+                if (progress != null) {
+                    progress.onDependencyChecked(current, total, entry.getKey());
+                }
+                try {
+                    HttpResponse<Void> resp = entry.getValue().join();
+                    if (resp.statusCode() == 200) {
+                        found.add(entry.getKey());
+                    }
+                } catch (Exception e) {
+                    failed++;
+                    log.warnf("Failed to check %s on Maven Central: %s", entry.getKey(),
+                            e.getCause() != null ? e.getCause().getMessage() : e.getMessage());
+                }
+            }
         }
 
-        int total = futures.size();
-        int[] current = { 0 };
-        Set<String> found = new HashSet<>();
-        for (Map.Entry<String, CompletableFuture<Boolean>> entry : futures.entrySet()) {
-            boolean exists = entry.getValue().join();
-            current[0]++;
-            if (progress != null) {
-                progress.onDependencyChecked(current[0], total, entry.getKey());
-            }
-            if (exists) {
-                found.add(entry.getKey());
-            }
+        if (failed > 0) {
+            log.warnf("Maven Central dependency checks: %d succeeded, %d failed out of %d",
+                    found.size(), failed, total);
         }
+
         return found;
     }
 
