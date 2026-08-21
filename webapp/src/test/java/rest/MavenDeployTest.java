@@ -135,7 +135,7 @@ class MavenDeployTest {
 
     @Test
     void deployRelease() throws Exception {
-        Path projectDir = createTestProject("deploy-release", "1.0");
+        Path projectDir = createTestProject("deploy-release", "1.0", testToken);
 
         MavenResult result = runMavenDeploy(projectDir, testToken);
 
@@ -153,7 +153,7 @@ class MavenDeployTest {
 
     @Test
     void deploySnapshot() throws Exception {
-        Path projectDir = createTestProject("deploy-snapshot", "1.0-SNAPSHOT");
+        Path projectDir = createTestProject("deploy-snapshot", "1.0-SNAPSHOT", testToken);
 
         MavenResult result = runMavenDeploy(projectDir, testToken);
 
@@ -165,7 +165,7 @@ class MavenDeployTest {
 
     @Test
     void redeploySnapshot() throws Exception {
-        Path projectDir = createTestProject("redeploy-snap", "1.0-SNAPSHOT");
+        Path projectDir = createTestProject("redeploy-snap", "1.0-SNAPSHOT", testToken);
 
         MavenResult first = runMavenDeploy(projectDir, testToken);
         assertThat(first.exitCode)
@@ -214,11 +214,20 @@ class MavenDeployTest {
     }
 
     private Path createTestProject(String artifactId, String version) throws IOException {
-        return createTestProject(artifactId, version, "io.quarkus.subway.test", artifactId);
+        return createTestProject(artifactId, version, "io.quarkus.subway.test", artifactId, null);
+    }
+
+    private Path createTestProject(String artifactId, String version, String token) throws IOException {
+        return createTestProject(artifactId, version, "io.quarkus.subway.test", artifactId, token);
     }
 
     private Path createTestProject(String artifactId, String version,
             String groupId, String name) throws IOException {
+        return createTestProject(artifactId, version, groupId, name, null);
+    }
+
+    private Path createTestProject(String artifactId, String version,
+            String groupId, String name, String token) throws IOException {
         Path projectDir = Files.createTempDirectory("subway-mvn-test-");
 
         String pom = "<project xmlns=\"http://maven.apache.org/POM/4.0.0\"\n"
@@ -272,6 +281,11 @@ class MavenDeployTest {
                 + "-Dnjord.autoPublish=true\n"
                 + "-Dnjord.publisher=subway\n"
                 + "-Dnjord.publisher.subway.serverTarget=" + serverTarget + "\n";
+
+        if (token != null) {
+            mavenConfig += "-Dnjord.publisher.subway.token=" + token + "\n";
+        }
+
         Files.writeString(mvnDir.resolve("maven.config"), mavenConfig);
 
         return projectDir;
