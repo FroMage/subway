@@ -1,5 +1,10 @@
 package model;
 
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
@@ -28,5 +33,37 @@ public class CentralArtifactCache extends PanacheEntity {
             entry.version = version;
             entry.persist();
         }
+    }
+
+    public static Set<String> findExistingGavKeys(Set<String> gavKeys) {
+        if (gavKeys.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> found = new HashSet<>();
+        List<String> gavList = new ArrayList<>(gavKeys);
+        int batchSize = 200;
+        for (int i = 0; i < gavList.size(); i += batchSize) {
+            List<String> batch = gavList.subList(i, Math.min(i + batchSize, gavList.size()));
+            StringBuilder hql = new StringBuilder();
+            List<Object> params = new ArrayList<>();
+            int paramIdx = 1;
+            for (String gav : batch) {
+                if (!hql.isEmpty()) {
+                    hql.append(" or ");
+                }
+                String[] parts = gav.split(":");
+                hql.append("(groupId = ?").append(paramIdx).append(" and artifactId = ?")
+                        .append(paramIdx + 1).append(" and version = ?").append(paramIdx + 2).append(")");
+                params.add(parts[0]);
+                params.add(parts[1]);
+                params.add(parts[2]);
+                paramIdx += 3;
+            }
+            List<CentralArtifactCache> results = list(hql.toString(), params.toArray());
+            for (CentralArtifactCache c : results) {
+                found.add(c.groupId + ":" + c.artifactId + ":" + c.version);
+            }
+        }
+        return found;
     }
 }

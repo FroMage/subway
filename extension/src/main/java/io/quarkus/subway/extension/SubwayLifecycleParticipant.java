@@ -47,6 +47,7 @@ public class SubwayLifecycleParticipant extends AbstractMavenLifecycleParticipan
         setIfAbsent(userProps, "njord.publisher.subway.serverTarget", serverTarget);
         setIfAbsent(userProps, "altDeploymentRepository", "subway::njord:");
         setIfAbsent(userProps, "altSnapshotDeploymentRepository", "subway::njord:");
+        setIfAbsent(userProps, "deployAtEnd", "true");
         if (token != null) {
             setIfAbsent(userProps, "njord.publisher.subway.token", token);
         }

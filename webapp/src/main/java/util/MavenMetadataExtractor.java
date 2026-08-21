@@ -15,11 +15,13 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 import jakarta.enterprise.context.ApplicationScoped;
@@ -159,16 +161,60 @@ public class MavenMetadataExtractor {
             }
         }
 
-        int depTotal = depsToCheck.size();
-        int depIndex = 0;
+        Map<String, List<DepToCheck>> depsByGav = new LinkedHashMap<>();
         for (DepToCheck dtc : depsToCheck) {
-            depIndex++;
-            String depGav = dtc.dep.getGroupId() + ":" + dtc.dep.getArtifactId() + ":" + dtc.dep.getVersion();
-            if (progress != null) {
-                progress.onDependencyChecked(depIndex, depTotal, depGav);
+            String v = dtc.dep.getVersion();
+            if (v == null || v.isEmpty()) {
+                continue;
             }
-            if (!isDependencyAvailable(dtc.dep, allStagingPaths, pomCache, httpClient)) {
-                errors.add(dtc.moduleGav + " depends on " + depGav + " which is not available");
+            String gavKey = dtc.dep.getGroupId() + ":" + dtc.dep.getArtifactId() + ":" + v;
+            depsByGav.computeIfAbsent(gavKey, k -> new ArrayList<>()).add(dtc);
+        }
+
+        Set<String> nonStagingGavs = new HashSet<>();
+        for (String gavKey : depsByGav.keySet()) {
+            String[] parts = gavKey.split(":");
+            if (!isInStaging(parts[0], parts[1], parts[2], allStagingPaths)) {
+                nonStagingGavs.add(gavKey);
+            }
+        }
+
+        Set<String> cachedGavs = CentralArtifactCache.findExistingGavKeys(nonStagingGavs);
+
+        Set<String> needCentralCheck = new HashSet<>();
+        for (String gavKey : nonStagingGavs) {
+            if (cachedGavs.contains(gavKey)) {
+                continue;
+            }
+            if (!gavKey.substring(gavKey.lastIndexOf(':') + 1).endsWith("-SNAPSHOT")) {
+                needCentralCheck.add(gavKey);
+            }
+        }
+
+        Set<String> foundInCentral = checkCentralBatch(needCentralCheck, httpClient, progress);
+        for (String gavKey : foundInCentral) {
+            String[] parts = gavKey.split(":");
+            CentralArtifactCache.cache(parts[0], parts[1], parts[2]);
+            cachedGavs.add(gavKey);
+        }
+
+        Set<String> unavailableGavs = new HashSet<>();
+        for (String gavKey : depsByGav.keySet()) {
+            String[] parts = gavKey.split(":");
+            if (isInStaging(parts[0], parts[1], parts[2], allStagingPaths)) {
+                continue;
+            }
+            if (cachedGavs.contains(gavKey)) {
+                continue;
+            }
+            unavailableGavs.add(gavKey);
+        }
+        for (Map.Entry<String, List<DepToCheck>> entry : depsByGav.entrySet()) {
+            if (unavailableGavs.contains(entry.getKey())) {
+                for (DepToCheck dtc : entry.getValue()) {
+                    errors.add(dtc.moduleGav + " depends on " + entry.getKey()
+                            + " which is not available");
+                }
             }
         }
 
@@ -438,68 +484,62 @@ public class MavenMetadataExtractor {
     private record DepToCheck(String moduleGav, Dependency dep) {
     }
 
-    private boolean isDependencyAvailable(Dependency dep, Set<String> allStagingPaths,
-            Map<String, byte[]> pomCache, HttpClient httpClient) {
-        String groupId = dep.getGroupId();
-        String artifactId = dep.getArtifactId();
-        String version = dep.getVersion();
-
-        if (version == null || version.isEmpty()) {
-            return true;
-        }
-
-        String type = dep.getType();
-        if (type == null || type.isEmpty()) {
-            type = "jar";
-        }
-        String ext = "pom".equals(type) ? "pom" : type;
-
-        String path = toArtifactPath(groupId, artifactId, version, ext);
+    private static boolean isInStaging(String groupId, String artifactId, String version,
+            Set<String> allStagingPaths) {
+        String path = toArtifactPath(groupId, artifactId, version, "jar");
         if (allStagingPaths.contains(path)) {
             return true;
         }
-
+        String pomPath = toArtifactPath(groupId, artifactId, version, "pom");
+        if (allStagingPaths.contains(pomPath)) {
+            return true;
+        }
         if (version.endsWith("-SNAPSHOT")) {
             String prefix = groupId.replace('.', '/') + "/" + artifactId + "/";
             for (String p : allStagingPaths) {
-                if (p.startsWith(prefix) && p.endsWith("." + ext)
-                        && p.contains("/" + artifactId + "-")) {
+                if (p.startsWith(prefix) && p.contains("/" + artifactId + "-")) {
                     return true;
                 }
             }
         }
-
-        if (CentralArtifactCache.exists(groupId, artifactId, version)) {
-            return true;
-        }
-
-        if (existsInCentral(groupId, artifactId, version, ext, httpClient)) {
-            CentralArtifactCache.cache(groupId, artifactId, version);
-            return true;
-        }
-
         return false;
     }
 
-    private boolean existsInCentral(String groupId, String artifactId, String version,
-            String ext, HttpClient httpClient) {
-        if (version.endsWith("-SNAPSHOT")) {
-            return false;
+    private Set<String> checkCentralBatch(Set<String> gavKeys, HttpClient httpClient,
+            ValidationProgress progress) {
+        if (gavKeys.isEmpty()) {
+            return Set.of();
         }
-        String path = toArtifactPath(groupId, artifactId, version, ext);
-        try {
+
+        Map<String, CompletableFuture<Boolean>> futures = new LinkedHashMap<>();
+        for (String gavKey : gavKeys) {
+            String[] parts = gavKey.split(":");
+            String path = toArtifactPath(parts[0], parts[1], parts[2], "jar");
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(MAVEN_CENTRAL + path))
                     .method("HEAD", HttpRequest.BodyPublishers.noBody())
                     .timeout(Duration.ofSeconds(15))
                     .build();
-            HttpResponse<Void> response = httpClient.send(request,
-                    HttpResponse.BodyHandlers.discarding());
-            return response.statusCode() == 200;
-        } catch (IOException | InterruptedException e) {
-            log.debugf("Failed to check %s in Maven Central: %s", path, e.getMessage());
-            return false;
+            futures.put(gavKey, httpClient.sendAsync(request,
+                            HttpResponse.BodyHandlers.discarding())
+                    .thenApply(resp -> resp.statusCode() == 200)
+                    .exceptionally(e -> false));
         }
+
+        int total = futures.size();
+        int[] current = { 0 };
+        Set<String> found = new HashSet<>();
+        for (Map.Entry<String, CompletableFuture<Boolean>> entry : futures.entrySet()) {
+            boolean exists = entry.getValue().join();
+            current[0]++;
+            if (progress != null) {
+                progress.onDependencyChecked(current[0], total, entry.getKey());
+            }
+            if (exists) {
+                found.add(entry.getKey());
+            }
+        }
+        return found;
     }
 
     private static String toArtifactPath(String groupId, String artifactId, String version, String ext) {

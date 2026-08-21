@@ -164,7 +164,7 @@ public class UploadResource {
             try {
                 String releaseId = request.releaseId();
 
-                long publishRepoId = QuarkusTransaction.requiringNew().call(() -> {
+                long publishRepoId = QuarkusTransaction.requiringNew().timeout(1800).call(() -> {
                     StagingRepository repo = StagingRepository.findByReleaseIdAndUser(
                             releaseId, commitUser);
                     if (repo == null) {
