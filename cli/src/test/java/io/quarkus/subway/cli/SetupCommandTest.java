@@ -87,6 +87,47 @@ class SetupCommandTest {
     }
 
     @Test
+    void ignoresGroupIdInBuildExtensions() {
+        String pom = "<project>\n"
+                + "  <parent>\n"
+                + "    <groupId>io.quarkus</groupId>\n"
+                + "    <artifactId>quarkus-parent</artifactId>\n"
+                + "    <version>999-SNAPSHOT</version>\n"
+                + "  </parent>\n"
+                + "  <artifactId>quarkus-build-parent</artifactId>\n"
+                + "  <build>\n"
+                + "    <extensions>\n"
+                + "      <extension>\n"
+                + "        <groupId>io.quarkus.bot</groupId>\n"
+                + "        <artifactId>build-reporter-maven-extension</artifactId>\n"
+                + "        <version>3.13.1</version>\n"
+                + "      </extension>\n"
+                + "    </extensions>\n"
+                + "  </build>\n"
+                + "</project>";
+        assertThat(SetupCommand.extractGroupId(pom)).isEqualTo("io.quarkus");
+    }
+
+    @Test
+    void ignoresGroupIdInPluginManagement() {
+        String pom = "<project>\n"
+                + "  <groupId>io.quarkus</groupId>\n"
+                + "  <artifactId>my-lib</artifactId>\n"
+                + "  <build>\n"
+                + "    <pluginManagement>\n"
+                + "      <plugins>\n"
+                + "        <plugin>\n"
+                + "          <groupId>org.apache.maven.plugins</groupId>\n"
+                + "          <artifactId>maven-compiler-plugin</artifactId>\n"
+                + "        </plugin>\n"
+                + "      </plugins>\n"
+                + "    </pluginManagement>\n"
+                + "  </build>\n"
+                + "</project>";
+        assertThat(SetupCommand.extractGroupId(pom)).isEqualTo("io.quarkus");
+    }
+
+    @Test
     void returnsNullForEmptyPom() {
         assertThat(SetupCommand.extractGroupId("<project></project>")).isNull();
     }

@@ -343,8 +343,8 @@ public class SetupCommand implements Runnable {
 
     static String extractGroupId(String pomContent) {
         String withoutParent = pomContent.replaceAll("(?s)<parent>.*?</parent>", "");
-        String cleaned = withoutParent.replaceAll("(?s)<dependencies>.*?</dependencies>", "");
-        cleaned = cleaned.replaceAll("(?s)<plugins>.*?</plugins>", "");
+        String cleaned = withoutParent.replaceAll("(?s)<build>.*?</build>", "");
+        cleaned = cleaned.replaceAll("(?s)<dependencies>.*?</dependencies>", "");
         cleaned = cleaned.replaceAll("(?s)<profiles>.*?</profiles>", "");
 
         Matcher m = Pattern.compile("<groupId>([^<]+)</groupId>").matcher(cleaned);
