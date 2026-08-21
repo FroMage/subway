@@ -2,13 +2,10 @@ package io.quarkus.subway.cli;
 
 import java.awt.Desktop;
 import java.io.IOException;
-import java.io.StringWriter;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.file.Files;
-import java.nio.file.Path;
 
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -25,14 +22,10 @@ public class LoginCommand implements Runnable {
     @Option(names = "--token-name", defaultValue = "MVN", description = "Name for the token (default: MVN)")
     String tokenName;
 
-    @Option(names = "--server-id", defaultValue = "subway", description = "Maven server ID (default: subway)")
-    String serverId;
-
     @Option(names = "--no-browser", description = "Don't open the browser automatically")
     boolean noBrowser;
 
     // Visible for testing
-    Path settingsPath;
     HttpClient httpClient;
 
     @Override
@@ -50,18 +43,15 @@ public class LoginCommand implements Runnable {
     }
 
     void doLogin() throws Exception {
-        if (settingsPath == null) {
-            settingsPath = Path.of(System.getProperty("user.home"), ".m2", "settings.xml");
-        }
         if (httpClient == null) {
             httpClient = HttpClient.newHttpClient();
         }
 
         String resolvedServer = resolveServer(server);
 
-        String existingToken = MavenSettings.readServerPassword(settingsPath, serverId);
+        String existingToken = SubwayConfig.getToken();
         if (existingToken != null && !replace) {
-            System.err.println("A token for server '" + serverId + "' already exists in " + settingsPath);
+            System.err.println("A token already exists in " + SubwayConfig.getConfigPath());
             System.err.println("Use --replace to replace it.");
             return;
         }
@@ -134,9 +124,9 @@ public class LoginCommand implements Runnable {
                 System.out.println(" approved!");
                 System.out.println();
 
-                MavenSettings.writeServerPassword(settingsPath, serverId, accessToken);
+                SubwayConfig.saveToken(accessToken);
                 SubwayConfig.saveServer(baseUrl);
-                System.out.println("Token saved to " + settingsPath + " (server: " + serverId + ")");
+                System.out.println("Token saved to " + SubwayConfig.getConfigPath());
                 return;
             }
 

@@ -75,4 +75,46 @@ class SubwayConfigTest {
         assertThat(props.getProperty("server")).isEqualTo("https://updated.example.com");
         assertThat(props.getProperty("other")).isEqualTo("value");
     }
+
+    // --- token ---
+
+    @Test
+    void returnsNullTokenWhenNoConfigFileExists() {
+        assertThat(SubwayConfig.getToken()).isNull();
+    }
+
+    @Test
+    void savesAndReadsToken() throws Exception {
+        SubwayConfig.saveToken("ghp_abc123");
+        assertThat(SubwayConfig.getToken()).isEqualTo("ghp_abc123");
+    }
+
+    @Test
+    void overwritesExistingToken() throws Exception {
+        SubwayConfig.saveToken("old-token");
+        SubwayConfig.saveToken("new-token");
+        assertThat(SubwayConfig.getToken()).isEqualTo("new-token");
+    }
+
+    @Test
+    void tokenAndServerAreIndependent() throws Exception {
+        SubwayConfig.saveServer("https://subway.example.com");
+        SubwayConfig.saveToken("my-token");
+        assertThat(SubwayConfig.getServer()).isEqualTo("https://subway.example.com");
+        assertThat(SubwayConfig.getToken()).isEqualTo("my-token");
+    }
+
+    @Test
+    void savingTokenPreservesServer() throws Exception {
+        SubwayConfig.saveServer("https://subway.example.com");
+        SubwayConfig.saveToken("my-token");
+        assertThat(SubwayConfig.getServer()).isEqualTo("https://subway.example.com");
+    }
+
+    @Test
+    void savingServerPreservesToken() throws Exception {
+        SubwayConfig.saveToken("my-token");
+        SubwayConfig.saveServer("https://subway.example.com");
+        assertThat(SubwayConfig.getToken()).isEqualTo("my-token");
+    }
 }

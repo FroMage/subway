@@ -1,12 +1,13 @@
 package io.quarkus.subway;
 
+import java.io.IOException;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
+
 import eu.maveniverse.maven.njord.shared.SessionConfig;
 
-import org.eclipse.aether.RepositorySystemSession;
-import org.eclipse.aether.repository.Authentication;
-import org.eclipse.aether.repository.AuthenticationContext;
-import org.eclipse.aether.repository.AuthenticationSelector;
-import org.eclipse.aether.repository.RemoteRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -15,26 +16,40 @@ public class SubwayPublisherConfig {
     private static final Logger log = LoggerFactory.getLogger(SubwayPublisherConfig.class);
 
     private static final String KEY_PREFIX = "njord.publisher.subway.";
-    private static final String SERVER_ID = "subway";
+    private static final String CONFIG_DIR = ".config/subway";
+    private static final String CONFIG_FILE = "config.properties";
 
     private final String serverTarget;
     private final String token;
 
     public SubwayPublisherConfig(SessionConfig config) {
-        this.serverTarget = getProperty(config, "serverTarget");
+        Properties userConfig = loadUserConfig();
+
+        String propertyTarget = getProperty(config, "serverTarget");
+        if (propertyTarget != null) {
+            this.serverTarget = propertyTarget;
+        } else {
+            String serverUrl = userConfig.getProperty("server");
+            if (serverUrl != null) {
+                this.serverTarget = extractServerTarget(serverUrl);
+                log.debug("Subway: using server target from {}", configPath());
+            } else {
+                this.serverTarget = null;
+            }
+        }
 
         String propertyToken = getProperty(config, "token");
         if (propertyToken != null) {
             log.debug("Subway: using token from njord.publisher.subway.token property");
             this.token = propertyToken;
         } else {
-            this.token = getServerPassword(config);
-            if (this.token != null) {
-                log.debug("Subway: using token from settings.xml server '{}'", SERVER_ID);
+            String configToken = userConfig.getProperty("token");
+            if (configToken != null) {
+                log.debug("Subway: using token from {}", configPath());
+                this.token = configToken;
             } else {
-                log.warn("Subway: no token found. Set njord.publisher.subway.token or add a <server>"
-                        + " with <id>{}</id> to settings.xml. Run 'subway login' to set up authentication.",
-                        SERVER_ID);
+                log.warn("Subway: no token found. Run 'subway login' to set up authentication.");
+                this.token = null;
             }
         }
     }
@@ -47,45 +62,38 @@ public class SubwayPublisherConfig {
         return token;
     }
 
-    private static String getServerPassword(SessionConfig config) {
-        RepositorySystemSession session = config.session();
-
-        AuthenticationSelector selector = session.getAuthenticationSelector();
-        if (selector == null) {
-            log.debug("Subway: no AuthenticationSelector in session");
-            return null;
-        }
-
-        RemoteRepository bareRepo = new RemoteRepository.Builder(SERVER_ID, "default", "https://dummy").build();
-        Authentication auth = selector.getAuthentication(bareRepo);
-        if (auth == null) {
-            log.debug("Subway: no authentication for server '{}'", SERVER_ID);
-            return null;
-        }
-
-        RemoteRepository repoWithAuth = new RemoteRepository.Builder(bareRepo)
-                .setAuthentication(auth)
-                .build();
-
-        try (AuthenticationContext ctx = AuthenticationContext.forRepository(session, repoWithAuth)) {
-            if (ctx != null) {
-                String password = ctx.get(AuthenticationContext.PASSWORD);
-                if (password != null) {
-                    return password;
-                }
+    private static Properties loadUserConfig() {
+        Properties props = new Properties();
+        Path path = configPath();
+        if (Files.isRegularFile(path)) {
+            try (var reader = Files.newBufferedReader(path)) {
+                props.load(reader);
+            } catch (IOException e) {
+                log.debug("Subway: failed to read {}: {}", path, e.getMessage());
             }
         }
-
-        return null;
+        return props;
     }
 
-    private static String requireProperty(SessionConfig config, String key) {
-        String fullKey = KEY_PREFIX + key;
-        String value = config.effectiveProperties().get(fullKey);
-        if (value == null || value.isBlank()) {
-            throw new IllegalStateException("Required property '" + fullKey + "' is not set");
+    private static Path configPath() {
+        return Path.of(System.getProperty("user.home"), CONFIG_DIR, CONFIG_FILE);
+    }
+
+    static String extractServerTarget(String serverUrl) {
+        try {
+            URI uri = URI.create(serverUrl);
+            String host = uri.getHost();
+            int port = uri.getPort();
+            if (port > 0) {
+                return host + ":" + port;
+            }
+            if ("https".equals(uri.getScheme())) {
+                return host + ":443";
+            }
+            return host + ":80";
+        } catch (Exception e) {
+            return serverUrl.replaceAll("^https?://", "");
         }
-        return value.trim();
     }
 
     private static String getProperty(SessionConfig config, String key) {

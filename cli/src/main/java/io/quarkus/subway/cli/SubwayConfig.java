@@ -34,6 +34,21 @@ public class SubwayConfig {
         }
     }
 
+    public static void saveToken(String token) throws IOException {
+        Properties props = load();
+        props.setProperty("token", token);
+        save(props);
+    }
+
+    public static String getToken() {
+        try {
+            Properties props = load();
+            return props.getProperty("token");
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
     private static Properties load() throws IOException {
         Properties props = new Properties();
         Path path = getConfigPath();

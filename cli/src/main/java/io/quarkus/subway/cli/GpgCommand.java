@@ -24,14 +24,10 @@ public class GpgCommand implements Runnable {
     @Option(names = "--server", description = "Subway server URL (uses saved server if omitted)")
     String server;
 
-    @Option(names = "--server-id", defaultValue = "subway", description = "Maven server ID for token lookup (default: subway)")
-    String serverId;
-
     @Parameters(index = "0", arity = "0..1", description = "GPG key fingerprint (auto-detected if omitted)")
     String fingerprint;
 
     // Visible for testing
-    Path settingsPath;
     HttpClient httpClient;
 
     @Override
@@ -49,16 +45,13 @@ public class GpgCommand implements Runnable {
     }
 
     void doGpg() throws Exception {
-        if (settingsPath == null) {
-            settingsPath = Path.of(System.getProperty("user.home"), ".m2", "settings.xml");
-        }
         if (httpClient == null) {
             httpClient = HttpClient.newHttpClient();
         }
 
-        String token = MavenSettings.readServerPassword(settingsPath, serverId);
+        String token = SubwayConfig.getToken();
         if (token == null) {
-            throw new IOException("No token found for server '" + serverId + "' in " + settingsPath
+            throw new IOException("No token found in " + SubwayConfig.getConfigPath()
                     + ". Run 'subway login' first.");
         }
 

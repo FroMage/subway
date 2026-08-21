@@ -163,42 +163,4 @@ class SetupCommandTest {
 
         assertThat(Files.readString(mvnDir.resolve("extensions.xml"))).isEqualTo(original);
     }
-
-    // --- setupMavenConfig ---
-
-    @Test
-    void createsMavenConfigWhenMissing() throws Exception {
-        Path mvnDir = tempDir.resolve(".mvn");
-        cmd.setupMavenConfig(mvnDir, "http://localhost:8080");
-
-        String content = Files.readString(mvnDir.resolve("maven.config"));
-        assertThat(content).contains("-Dnjord.publisher=subway");
-        assertThat(content).contains("-Dnjord.publisher.subway.serverTarget=localhost:8080");
-        assertThat(content).contains("-Dnjord.autoPublish=true");
-    }
-
-    @Test
-    void appendsToExistingMavenConfig() throws Exception {
-        Path mvnDir = tempDir.resolve(".mvn");
-        Files.createDirectories(mvnDir);
-        Files.writeString(mvnDir.resolve("maven.config"), "-DskipTests\n");
-
-        cmd.setupMavenConfig(mvnDir, "http://localhost:8080");
-
-        String content = Files.readString(mvnDir.resolve("maven.config"));
-        assertThat(content).startsWith("-DskipTests");
-        assertThat(content).contains("-Dnjord.publisher=subway");
-    }
-
-    @Test
-    void skipsMavenConfigWhenAlreadyConfigured() throws Exception {
-        Path mvnDir = tempDir.resolve(".mvn");
-        Files.createDirectories(mvnDir);
-        String original = "-Dnjord.publisher=subway\n-Dnjord.publisher.subway.serverTarget=localhost:8080\n";
-        Files.writeString(mvnDir.resolve("maven.config"), original);
-
-        cmd.setupMavenConfig(mvnDir, "http://localhost:8080");
-
-        assertThat(Files.readString(mvnDir.resolve("maven.config"))).isEqualTo(original);
-    }
 }

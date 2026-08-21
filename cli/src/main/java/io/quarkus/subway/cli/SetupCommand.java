@@ -20,9 +20,6 @@ public class SetupCommand implements Runnable {
     @Option(names = "--server", description = "Subway server URL (saved after login)")
     String server;
 
-    @Option(names = "--server-id", defaultValue = "subway", description = "Maven server ID (default: subway)")
-    String serverId;
-
     @Option(names = "--token-name", defaultValue = "MVN", description = "Name for the token (default: MVN)")
     String tokenName;
 
@@ -36,7 +33,6 @@ public class SetupCommand implements Runnable {
     String gpgFingerprint;
 
     // Visible for testing
-    Path settingsPath;
     Path projectDir;
     HttpClient httpClient;
 
@@ -55,9 +51,6 @@ public class SetupCommand implements Runnable {
     }
 
     void doSetup() throws Exception {
-        if (settingsPath == null) {
-            settingsPath = Path.of(System.getProperty("user.home"), ".m2", "settings.xml");
-        }
         if (projectDir == null) {
             projectDir = Path.of("").toAbsolutePath();
         }
@@ -71,8 +64,8 @@ public class SetupCommand implements Runnable {
         // Step 2: GPG key registration (best-effort)
         stepGpg(baseUrl);
 
-        // Step 3: Set up .mvn/ project files
-        stepProjectConfig(baseUrl);
+        // Step 3: Set up .mvn/extensions.xml
+        stepProjectConfig();
 
         // Step 4: Claim namespace from pom.xml groupId
         stepNamespace(baseUrl);
@@ -96,9 +89,9 @@ public class SetupCommand implements Runnable {
             }
         }
 
-        String existingToken = MavenSettings.readServerPassword(settingsPath, serverId);
+        String existingToken = SubwayConfig.getToken();
         if (existingToken != null && !replaceToken) {
-            System.out.println("Already authenticated (token found in " + settingsPath + ")");
+            System.out.println("Already authenticated (token found in " + SubwayConfig.getConfigPath() + ")");
             SubwayConfig.saveServer(baseUrl);
             return baseUrl;
         }
@@ -172,9 +165,9 @@ public class SetupCommand implements Runnable {
                     throw new IOException("Server approved but returned no token: " + tokenResponse.body());
                 }
                 System.out.println(" approved!");
-                MavenSettings.writeServerPassword(settingsPath, serverId, accessToken);
+                SubwayConfig.saveToken(accessToken);
                 SubwayConfig.saveServer(baseUrl);
-                System.out.println("Token saved to " + settingsPath);
+                System.out.println("Token saved to " + SubwayConfig.getConfigPath());
                 return baseUrl;
             }
 
@@ -200,7 +193,7 @@ public class SetupCommand implements Runnable {
             }
 
             fp = fp.strip().toUpperCase().replaceAll("\\s+", "");
-            String token = MavenSettings.readServerPassword(settingsPath, serverId);
+            String token = SubwayConfig.getToken();
             String body = "{\"fingerprint\":\"" + fp + "\"}";
 
             HttpResponse<String> response = httpClient.send(
@@ -224,14 +217,13 @@ public class SetupCommand implements Runnable {
         }
     }
 
-    private void stepProjectConfig(String baseUrl) throws IOException {
+    private void stepProjectConfig() throws IOException {
         System.out.println();
         System.out.println("=== Step 3: Project Configuration ===");
 
         Path mvnDir = projectDir.resolve(".mvn");
-
         setupExtensionsXml(mvnDir);
-        setupMavenConfig(mvnDir, baseUrl);
+        System.out.println("The extension handles all Njord configuration automatically.");
     }
 
     void setupExtensionsXml(Path mvnDir) throws IOException {
@@ -267,52 +259,6 @@ public class SetupCommand implements Runnable {
         }
     }
 
-    void setupMavenConfig(Path mvnDir, String baseUrl) throws IOException {
-        Path configFile = mvnDir.resolve("maven.config");
-        String serverTarget = extractServerTarget(baseUrl);
-
-        if (Files.isRegularFile(configFile)) {
-            String content = Files.readString(configFile);
-            if (content.contains("njord.publisher=subway")) {
-                System.out.println(".mvn/maven.config already has Njord/Subway properties");
-                return;
-            }
-            String njordProps = "\n-Dnjord.releaseUrl=njord:\n"
-                    + "-Dnjord.snapshotUrl=njord:\n"
-                    + "-Dnjord.autoPublish=true\n"
-                    + "-Dnjord.publisher=subway\n"
-                    + "-Dnjord.publisher.subway.serverTarget=" + serverTarget + "\n";
-            Files.writeString(configFile, content + njordProps);
-            System.out.println(".mvn/maven.config updated with Njord/Subway properties");
-        } else {
-            Files.createDirectories(mvnDir);
-            String content = "-Dnjord.releaseUrl=njord:\n"
-                    + "-Dnjord.snapshotUrl=njord:\n"
-                    + "-Dnjord.autoPublish=true\n"
-                    + "-Dnjord.publisher=subway\n"
-                    + "-Dnjord.publisher.subway.serverTarget=" + serverTarget + "\n";
-            Files.writeString(configFile, content);
-            System.out.println(".mvn/maven.config created with Njord/Subway properties");
-        }
-    }
-
-    static String extractServerTarget(String serverUrl) {
-        try {
-            URI uri = URI.create(serverUrl);
-            String host = uri.getHost();
-            int port = uri.getPort();
-            if (port > 0) {
-                return host + ":" + port;
-            }
-            if ("https".equals(uri.getScheme())) {
-                return host + ":443";
-            }
-            return host + ":80";
-        } catch (Exception e) {
-            return serverUrl.replaceAll("^https?://", "");
-        }
-    }
-
     private void stepNamespace(String baseUrl) throws Exception {
         System.out.println();
         System.out.println("=== Step 4: Namespace ===");
@@ -332,7 +278,7 @@ public class SetupCommand implements Runnable {
 
         System.out.println("Detected groupId: " + groupId);
 
-        String token = MavenSettings.readServerPassword(settingsPath, serverId);
+        String token = SubwayConfig.getToken();
         String body = "{\"groupId\":\"" + groupId + "\"}";
 
         HttpResponse<String> claimResponse = httpClient.send(
@@ -358,7 +304,6 @@ public class SetupCommand implements Runnable {
 
         System.out.println("Namespace " + groupId + " claimed.");
 
-        // Try mock DNS + verify (succeeds in DEV/TEST mode, fails gracefully in prod)
         HttpResponse<String> mockResponse = httpClient.send(
                 HttpRequest.newBuilder()
                         .uri(URI.create(baseUrl + "/api/account/namespaces/mock-dns"))
@@ -369,7 +314,6 @@ public class SetupCommand implements Runnable {
                 HttpResponse.BodyHandlers.ofString());
 
         if (mockResponse.statusCode() != 200) {
-            // Not in dev mode — tell user to verify manually
             String domain = LoginCommand.extractJsonString(claimResponse.body(), "domain");
             String verificationToken = LoginCommand.extractJsonString(claimResponse.body(), "verificationToken");
             System.out.println();
@@ -380,7 +324,6 @@ public class SetupCommand implements Runnable {
             return;
         }
 
-        // Mock succeeded — now verify
         HttpResponse<String> verifyResponse = httpClient.send(
                 HttpRequest.newBuilder()
                         .uri(URI.create(baseUrl + "/api/account/namespaces/verify"))
@@ -399,9 +342,7 @@ public class SetupCommand implements Runnable {
     }
 
     static String extractGroupId(String pomContent) {
-        // Remove parent block to avoid matching parent's groupId first
         String withoutParent = pomContent.replaceAll("(?s)<parent>.*?</parent>", "");
-        // Remove nested blocks that might contain groupId
         String cleaned = withoutParent.replaceAll("(?s)<dependencies>.*?</dependencies>", "");
         cleaned = cleaned.replaceAll("(?s)<plugins>.*?</plugins>", "");
         cleaned = cleaned.replaceAll("(?s)<profiles>.*?</profiles>", "");
@@ -411,13 +352,29 @@ public class SetupCommand implements Runnable {
             return m.group(1).trim();
         }
 
-        // Fall back to parent groupId
         Matcher pm = Pattern.compile("(?s)<parent>.*?<groupId>([^<]+)</groupId>.*?</parent>").matcher(pomContent);
         if (pm.find()) {
             return pm.group(1).trim();
         }
 
         return null;
+    }
+
+    static String extractServerTarget(String serverUrl) {
+        try {
+            URI uri = URI.create(serverUrl);
+            String host = uri.getHost();
+            int port = uri.getPort();
+            if (port > 0) {
+                return host + ":" + port;
+            }
+            if ("https".equals(uri.getScheme())) {
+                return host + ":443";
+            }
+            return host + ":80";
+        } catch (Exception e) {
+            return serverUrl.replaceAll("^https?://", "");
+        }
     }
 
     private static String escapeJson(String s) {

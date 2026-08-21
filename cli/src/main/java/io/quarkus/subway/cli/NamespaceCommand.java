@@ -5,7 +5,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.file.Path;
 
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -27,14 +26,10 @@ public class NamespaceCommand implements Runnable {
         @Option(names = "--server", description = "Subway server URL (uses saved server if omitted)")
         String server;
 
-        @Option(names = "--server-id", defaultValue = "subway", description = "Maven server ID for token lookup (default: subway)")
-        String serverId;
-
         @Parameters(index = "0", description = "Group ID to claim (e.g. io.quarkus)")
         String groupId;
 
         // Visible for testing
-        Path settingsPath;
         HttpClient httpClient;
 
         @Override
@@ -52,16 +47,13 @@ public class NamespaceCommand implements Runnable {
         }
 
         void doClaim() throws Exception {
-            if (settingsPath == null) {
-                settingsPath = Path.of(System.getProperty("user.home"), ".m2", "settings.xml");
-            }
             if (httpClient == null) {
                 httpClient = HttpClient.newHttpClient();
             }
 
-            String token = MavenSettings.readServerPassword(settingsPath, serverId);
+            String token = SubwayConfig.getToken();
             if (token == null) {
-                throw new IOException("No token found for server '" + serverId + "' in " + settingsPath
+                throw new IOException("No token found in " + SubwayConfig.getConfigPath()
                         + ". Run 'subway login' first.");
             }
 
@@ -111,14 +103,10 @@ public class NamespaceCommand implements Runnable {
         @Option(names = "--server", description = "Subway server URL (uses saved server if omitted)")
         String server;
 
-        @Option(names = "--server-id", defaultValue = "subway", description = "Maven server ID for token lookup (default: subway)")
-        String serverId;
-
         @Parameters(index = "0", description = "Group ID to verify (e.g. io.quarkus)")
         String groupId;
 
         // Visible for testing
-        Path settingsPath;
         HttpClient httpClient;
 
         @Override
@@ -136,16 +124,13 @@ public class NamespaceCommand implements Runnable {
         }
 
         void doVerify() throws Exception {
-            if (settingsPath == null) {
-                settingsPath = Path.of(System.getProperty("user.home"), ".m2", "settings.xml");
-            }
             if (httpClient == null) {
                 httpClient = HttpClient.newHttpClient();
             }
 
-            String token = MavenSettings.readServerPassword(settingsPath, serverId);
+            String token = SubwayConfig.getToken();
             if (token == null) {
-                throw new IOException("No token found for server '" + serverId + "' in " + settingsPath
+                throw new IOException("No token found in " + SubwayConfig.getConfigPath()
                         + ". Run 'subway login' first.");
             }
 
@@ -181,11 +166,7 @@ public class NamespaceCommand implements Runnable {
         @Option(names = "--server", description = "Subway server URL (uses saved server if omitted)")
         String server;
 
-        @Option(names = "--server-id", defaultValue = "subway", description = "Maven server ID for token lookup (default: subway)")
-        String serverId;
-
         // Visible for testing
-        Path settingsPath;
         HttpClient httpClient;
 
         @Override
@@ -203,16 +184,13 @@ public class NamespaceCommand implements Runnable {
         }
 
         void doList() throws Exception {
-            if (settingsPath == null) {
-                settingsPath = Path.of(System.getProperty("user.home"), ".m2", "settings.xml");
-            }
             if (httpClient == null) {
                 httpClient = HttpClient.newHttpClient();
             }
 
-            String token = MavenSettings.readServerPassword(settingsPath, serverId);
+            String token = SubwayConfig.getToken();
             if (token == null) {
-                throw new IOException("No token found for server '" + serverId + "' in " + settingsPath
+                throw new IOException("No token found in " + SubwayConfig.getConfigPath()
                         + ". Run 'subway login' first.");
             }
 

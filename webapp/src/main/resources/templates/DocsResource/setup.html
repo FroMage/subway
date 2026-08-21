@@ -32,7 +32,8 @@ function copyBlock(btn) {
 subway setup --server http://localhost:8080</code></pre>
             <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
         </div>
-        <p>This single command handles everything: authenticates you via the browser, registers your GPG key, writes <code>.mvn/extensions.xml</code> and <code>.mvn/maven.config</code>, and claims your namespace. After it completes, you can publish with <code>mvn deploy</code>.</p>
+        <p>This single command handles everything: authenticates you via the browser, registers your GPG key, writes <code>.mvn/extensions.xml</code>, and claims your namespace. The extension handles all Njord configuration automatically &mdash; no <code>.mvn/maven.config</code> or <code>settings.xml</code> changes needed.</p>
+        <p>After it completes, you can publish with <code>mvn deploy</code>.</p>
         <p class="text-muted mb-0">The manual steps below explain what <code>subway setup</code> does automatically, in case you prefer to configure things yourself.</p>
     </div>
 </div>
@@ -40,7 +41,7 @@ subway setup --server http://localhost:8080</code></pre>
 <div class="card mb-4">
     <div class="card-header"><h5 class="mb-0">1. Add the core extension</h5></div>
     <div class="card-body">
-        <p>In your project's <code>.mvn/extensions.xml</code>, add the Subway extension. This is a Maven core extension that bundles both <a href="https://github.com/maveniverse/njord">Njord</a> and the Subway transport — no separate Njord plugin is needed in your <code>pom.xml</code>:</p>
+        <p>In your project's <code>.mvn/extensions.xml</code>, add the Subway extension. This is a Maven core extension that bundles both <a href="https://github.com/maveniverse/njord">Njord</a> and the Subway transport:</p>
         <div class="code-block">
             <pre><code>&lt;extensions&gt;
     &lt;extension&gt;
@@ -51,77 +52,54 @@ subway setup --server http://localhost:8080</code></pre>
 &lt;/extensions&gt;</code></pre>
             <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
         </div>
-        <p class="text-muted mb-0">If you already have a standalone Njord extension, replace it — this one includes Njord.</p>
-    </div>
-</div>
-
-<div class="card mb-4">
-    <div class="card-header"><h5 class="mb-0">2. Set a deployment repository</h5></div>
-    <div class="card-body">
-        <p>Maven's deploy plugin needs a target repository. If your parent POM already defines <code>distributionManagement</code>, you can skip this step.</p>
-        <p>If your parent POM does <strong>not</strong> define <code>distributionManagement</code> (e.g. <code>quarkiverse-parent</code> v22+), add it to your project POM:</p>
-        <div class="code-block">
-            <pre><code>&lt;distributionManagement&gt;
-    &lt;repository&gt;
-        &lt;id&gt;subway&lt;/id&gt;
-        &lt;url&gt;njord:&lt;/url&gt;
-    &lt;/repository&gt;
-    &lt;snapshotRepository&gt;
-        &lt;id&gt;subway&lt;/id&gt;
-        &lt;url&gt;njord:&lt;/url&gt;
-    &lt;/snapshotRepository&gt;
-&lt;/distributionManagement&gt;</code></pre>
-            <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
-        </div>
-        <p class="mt-2"><strong>Alternative:</strong> pass it via CLI flags (or <code>.mvn/maven.config</code>) instead of modifying the POM:</p>
-        <div class="code-block">
-            <pre><code>-DaltDeploymentRepository=subway::njord:
--DaltSnapshotDeploymentRepository=subway::njord:</code></pre>
-            <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
-        </div>
-        <p class="text-muted mb-0">The <code>njord:</code> URL tells Njord to intercept the deploy directly. No real HTTP endpoint is needed — Njord stages artifacts locally and publishes them to Subway via the transport.</p>
-    </div>
-</div>
-
-<div class="card mb-4">
-    <div class="card-header"><h5 class="mb-0">3. Configure Njord properties</h5></div>
-    <div class="card-body">
-        <ul class="nav nav-tabs" role="tablist">
-            <li class="nav-item" role="presentation">
-                <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#cfg-project" type="button" role="tab">Per-project</button>
-            </li>
-            <li class="nav-item" role="presentation">
-                <button class="nav-link" data-bs-toggle="tab" data-bs-target="#cfg-user" type="button" role="tab">Per-user</button>
-            </li>
+        <p class="mt-2">The extension automatically:</p>
+        <ul>
+            <li>Sets all required Njord properties (<code>njord.releaseUrl</code>, <code>njord.snapshotUrl</code>, <code>njord.autoPublish</code>, <code>njord.publisher</code>, deployment repositories)</li>
+            <li>Reads the server URL and authentication token from <code>~/.config/subway/config.properties</code></li>
+            <li>Adds the Subway release and snapshot repositories to all projects</li>
         </ul>
-        <div class="tab-content pt-3">
-            <div class="tab-pane fade show active" id="cfg-project" role="tabpanel">
-                <p>Create <code>.mvn/maven.config</code> in your project root. Maven reads this file automatically and applies the flags to every <code>mvn</code> invocation from that directory:</p>
-                <div class="code-block">
-                    <pre><code>-Dnjord.releaseUrl=njord:
--Dnjord.snapshotUrl=njord:
--Dnjord.autoPublish=true
--Dnjord.publisher=subway
--Dnjord.publisher.subway.serverTarget=localhost:8080</code></pre>
-                    <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
-                </div>
-                <p class="text-muted mb-0">This file is checked into source control, so every developer on the project gets the same settings. The token is <strong>not</strong> included here — it goes in <code>settings.xml</code> (step 4), or use <code>subway setup</code> / <code>subway login</code> to save it automatically.</p>
-            </div>
-            <div class="tab-pane fade" id="cfg-user" role="tabpanel">
-                <p>Create <code>~/.njord/njord.properties</code> in your home directory. Njord reads this file automatically and applies it to all projects:</p>
-                <div class="code-block">
-                    <pre><code>njord.releaseUrl=njord:
-njord.snapshotUrl=njord:
-njord.autoPublish=true
-njord.publisher=subway
-njord.publisher.subway.serverTarget=localhost:8080</code></pre>
-                    <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
-                </div>
-                <p class="text-muted mb-0">This applies to every project you build, so it's best when all your projects publish to the same Subway instance. Use per-project config if different projects target different servers.</p>
-            </div>
-        </div>
+        <p class="text-muted mb-0">If you already have a standalone Njord extension, replace it &mdash; this one includes Njord. No <code>.mvn/maven.config</code>, <code>distributionManagement</code>, or <code>settings.xml</code> changes are needed.</p>
+    </div>
+</div>
 
-        <p class="mt-3">Set <code>serverTarget</code> to the host and port of your Subway server.</p>
+<div class="card mb-4">
+    <div class="card-header"><h5 class="mb-0">2. Authenticate</h5></div>
+    <div class="card-body">
+        <p><strong>Option A: Subway CLI (recommended)</strong></p>
+        <p>If you used <code>subway setup</code> (see quick start above), authentication is already done. Otherwise, use the CLI to log in:</p>
+        <div class="code-block">
+            <pre><code>subway login --server http://localhost:8080</code></pre>
+            <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
+        </div>
+        <p>This opens your browser, you approve the login, and the token is saved to <code>~/.config/subway/config.properties</code> automatically. The server URL is also saved so subsequent commands don't need <code>--server</code>.</p>
+
+        <p class="mt-3"><strong>Option B: Manual token</strong></p>
+        <p>Create a Personal Access Token from <a href="{uri:AccountResource.security()}">Account &gt; Security Settings</a>, then save it to <code>~/.config/subway/config.properties</code>:</p>
+        <div class="code-block">
+            <pre><code>server=http://localhost:8080
+token=sbwy_YOUR_TOKEN_HERE</code></pre>
+            <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
+        </div>
+        <p class="text-muted mb-0">Alternatively, pass the token on the command line with <code>-Dnjord.publisher.subway.token=sbwy_...</code>. Command-line properties take precedence over the config file.</p>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><h5 class="mb-0">3. Publish</h5></div>
+    <div class="card-body">
+        <p>With the extension and token in place, publishing is just:</p>
+        <div class="code-block">
+            <pre><code>mvn deploy</code></pre>
+            <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
+        </div>
+        <p>Njord intercepts the deploy, stages artifacts locally, then publishes them to Subway using the negotiate/upload/commit protocol. If the connection drops mid-upload, re-run the same command &mdash; the server remembers what it already received.</p>
+
+        <h6 class="mt-4">Overriding properties</h6>
+        <p>The extension sets all Njord properties automatically. If you need to override any of them, pass them as <code>-D</code> flags on the command line &mdash; explicit CLI flags take precedence:</p>
+        <div class="code-block">
+            <pre><code>mvn deploy -Dnjord.publisher.subway.serverTarget=other-server:8080</code></pre>
+            <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
+        </div>
 
         <h6 class="mt-4">Property reference</h6>
         <table class="table table-sm">
@@ -132,67 +110,14 @@ njord.publisher.subway.serverTarget=localhost:8080</code></pre>
                 <tr><td><code>njord.releaseUrl</code></td><td>Set to <code>njord:</code> to redirect release deploys to a local Njord store</td></tr>
                 <tr><td><code>njord.snapshotUrl</code></td><td>Set to <code>njord:</code> to redirect snapshot deploys to a local Njord store</td></tr>
                 <tr><td><code>njord.autoPublish</code></td><td>When <code>true</code>, automatically publish after deploy completes</td></tr>
-                <tr><td><code>njord.publisher</code></td><td>Publisher name — set to <code>subway</code></td></tr>
+                <tr><td><code>njord.publisher</code></td><td>Publisher name &mdash; set to <code>subway</code></td></tr>
                 <tr><td><code>njord.publisher.subway.serverTarget</code></td><td>Subway server address in <code>host:port</code> form</td></tr>
-                <tr><td><code>njord.publisher.subway.token</code></td><td>PAT for authentication (prefer <code>settings.xml</code> instead)</td></tr>
+                <tr><td><code>njord.publisher.subway.token</code></td><td>PAT for authentication</td></tr>
                 <tr><td><code>njord.publisher.subway.benchmarks</code></td><td>When <code>true</code>, run all upload strategies and log timing</td></tr>
             </tbody>
         </table>
 
-        <p class="text-muted mb-0">All properties can also be passed as <code>-D</code> flags on the command line. CLI flags take precedence over both config files.</p>
-    </div>
-</div>
-
-<div class="card mb-4">
-    <div class="card-header"><h5 class="mb-0">4. Authenticate</h5></div>
-    <div class="card-body">
-        <p><strong>Option A: Subway CLI (recommended)</strong></p>
-        <p>If you used <code>subway setup</code> (see quick start above), authentication is already done. Otherwise, use the CLI to log in:</p>
-        <div class="code-block">
-            <pre><code>subway login --server http://localhost:8080</code></pre>
-            <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
-        </div>
-        <p>This opens your browser, you approve the login, and the token is saved to <code>~/.m2/settings.xml</code> automatically. The server URL is also saved so subsequent commands don't need <code>--server</code>.</p>
-
-        <p class="mt-3"><strong>Option B: Manual token</strong></p>
-        <p>Create a Personal Access Token from <a href="{uri:AccountResource.security()}">Account &gt; Security Settings</a>, then add it to <code>~/.m2/settings.xml</code>:</p>
-        <div class="code-block">
-            <pre><code>&lt;settings&gt;
-    &lt;servers&gt;
-        &lt;server&gt;
-            &lt;id&gt;subway&lt;/id&gt;
-            &lt;password&gt;sbwy_YOUR_TOKEN_HERE&lt;/password&gt;
-        &lt;/server&gt;
-    &lt;/servers&gt;
-&lt;/settings&gt;</code></pre>
-            <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
-        </div>
-        <p class="text-muted mb-0">This follows the same pattern as Maven Central tokens. The password can be <a href="https://maven.apache.org/guides/mini/guide-encryption.html">encrypted</a> with <code>mvn --encrypt-password</code>. Alternatively, pass the token on the command line with <code>-Dnjord.publisher.subway.token=sbwy_...</code>.</p>
-    </div>
-</div>
-
-<div class="card mb-4">
-    <div class="card-header"><h5 class="mb-0">5. Publish</h5></div>
-    <div class="card-body">
-        <p>With the extension, plugin, and properties in place, publishing is just:</p>
-        <div class="code-block">
-            <pre><code>mvn deploy</code></pre>
-            <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
-        </div>
-        <p>Njord intercepts the deploy, stages artifacts locally, then publishes them to Subway using the negotiate/upload/commit protocol. If the connection drops mid-upload, re-run the same command — the server remembers what it already received.</p>
-
-        <h6 class="mt-4">Without a config file</h6>
-        <p>You can also pass everything on the command line without any config file:</p>
-        <div class="code-block">
-            <pre><code>mvn deploy -DskipTests \
-    -Dnjord.releaseUrl=njord: \
-    -Dnjord.snapshotUrl=njord: \
-    -Dnjord.autoPublish=true \
-    -Dnjord.publisher=subway \
-    -Dnjord.publisher.subway.serverTarget=localhost:8080 \
-    -Dnjord.publisher.subway.token=sbwy_YOUR_TOKEN_HERE</code></pre>
-            <button type="button" class="btn btn-sm btn-outline-secondary btn-copy" onclick="copyBlock(this)">Copy</button>
-        </div>
+        <p class="text-muted mb-0">All of these are set automatically by the extension. You only need to override them if you want non-default behavior.</p>
     </div>
 </div>
 
@@ -207,16 +132,10 @@ njord.publisher.subway.serverTarget=localhost:8080</code></pre>
             <dd>The value of <code>njord.releaseUrl</code> or <code>njord.snapshotUrl</code> must be exactly <code>njord:</code> (with nothing after the colon).</dd>
 
             <dt><code>Missing or invalid Authorization header</code></dt>
-            <dd>Your token is missing or incorrect. Check <code>settings.xml</code> uses server ID <code>subway</code>, or pass <code>-Dnjord.publisher.subway.token=...</code>.</dd>
+            <dd>Your token is missing or incorrect. Check that <code>~/.config/subway/config.properties</code> contains a valid <code>token=</code> entry, or pass <code>-Dnjord.publisher.subway.token=...</code>.</dd>
 
-            <dt>Deploy fails with <code>Could not transfer metadata ... Name or service not known</code></dt>
-            <dd>Njord didn't intercept the deploy. This typically happens when your project has no <code>distributionManagement</code> section (common with <code>quarkiverse-parent</code> v22+). Add a <code>distributionManagement</code> with <code>njord:</code> URLs to your POM, or pass <code>-DaltDeploymentRepository=subway::njord:</code> and <code>-DaltSnapshotDeploymentRepository=subway::njord:</code> on the command line. See step 2 above.</dd>
-
-            <dt><code>Session failed; no stores created in this session</code></dt>
-            <dd>Same cause as above — Njord couldn't find a repository to intercept. Make sure either <code>distributionManagement</code> is defined or the <code>altDeploymentRepository</code> flags are set.</dd>
-
-            <dt>Deploy fails with <code>405 Not Allowed</code> from a remote repository</dt>
-            <dd>Njord didn't intercept the deploy. Check that both <code>njord.releaseUrl</code> and <code>njord.snapshotUrl</code> are set — missing the one that matches your project's version (SNAPSHOT vs release) will cause Maven to deploy directly to the original repository.</dd>
+            <dt><code>Subway: no server configured</code></dt>
+            <dd>Run <code>subway login --server &lt;url&gt;</code> or <code>subway setup --server &lt;url&gt;</code> to save the server URL and token to <code>~/.config/subway/config.properties</code>.</dd>
         </dl>
     </div>
 </div>
