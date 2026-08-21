@@ -241,7 +241,6 @@ If you have a standalone Njord extension, replace it — this one includes Njord
 The extension is a `MavenLifecycleParticipant` that automatically:
 - Sets all required Njord properties (`njord.releaseUrl`, `njord.snapshotUrl`, `njord.autoPublish`, `njord.publisher`, deployment repositories, etc.)
 - Reads the server URL and authentication token from `~/.config/subway/config.properties`
-- Adds the Subway release and snapshot repositories to all projects
 
 No `.mvn/maven.config`, `distributionManagement`, or `settings.xml` configuration is needed.
 

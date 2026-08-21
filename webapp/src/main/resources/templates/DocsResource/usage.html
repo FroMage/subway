@@ -24,7 +24,7 @@ function copyBlock(btn) {
 <p class="lead">Configure Maven to resolve dependencies from this Subway instance.</p>
 
 <div class="alert alert-info mb-4">
-    <strong>Using the Subway extension?</strong> If your project has the <code>subway-njord-extension</code> in <code>.mvn/extensions.xml</code> (see <a href="{uri:DocsResource.setup()}">setup guide</a>), the extension automatically adds the Subway release and snapshot repositories to your build. The manual configuration below is only needed if you want to resolve Subway artifacts <strong>without</strong> the extension.
+    <strong>Note:</strong> The Subway extension in <code>.mvn/extensions.xml</code> handles <em>publishing</em> configuration automatically (see <a href="{uri:DocsResource.setup()}">setup guide</a>). To <em>resolve</em> dependencies from Subway, add the repositories below to your project or settings.
 </div>
 
 <div class="card mb-4">

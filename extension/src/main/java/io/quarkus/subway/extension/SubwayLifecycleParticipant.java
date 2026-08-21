@@ -11,12 +11,7 @@ import javax.inject.Singleton;
 
 import org.apache.maven.AbstractMavenLifecycleParticipant;
 import org.apache.maven.MavenExecutionException;
-import org.apache.maven.artifact.repository.ArtifactRepository;
-import org.apache.maven.artifact.repository.MavenArtifactRepository;
-import org.apache.maven.artifact.repository.layout.DefaultRepositoryLayout;
-import org.apache.maven.artifact.repository.ArtifactRepositoryPolicy;
 import org.apache.maven.execution.MavenSession;
-import org.apache.maven.project.MavenProject;
 import org.eclipse.aether.DefaultRepositorySystemSession;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -68,50 +63,6 @@ public class SubwayLifecycleParticipant extends AbstractMavenLifecycleParticipan
                 setRepoIfAbsent(repoSession, "njord.publisher.subway.token", token);
             }
         }
-    }
-
-    @Override
-    public void afterProjectsRead(MavenSession session) throws MavenExecutionException {
-        Properties userConfig = loadUserConfig();
-        String serverUrl = userConfig.getProperty("server");
-        if (serverUrl == null) {
-            return;
-        }
-
-        String repoBaseUrl = serverUrl.endsWith("/") ? serverUrl + "repo" : serverUrl + "/repo";
-
-        for (MavenProject project : session.getProjects()) {
-            if (!hasRepository(project, "subway-releases")) {
-                ArtifactRepository releases = new MavenArtifactRepository(
-                        "subway-releases",
-                        repoBaseUrl + "/releases/",
-                        new DefaultRepositoryLayout(),
-                        new ArtifactRepositoryPolicy(false, ArtifactRepositoryPolicy.UPDATE_POLICY_DAILY, ArtifactRepositoryPolicy.CHECKSUM_POLICY_WARN),
-                        new ArtifactRepositoryPolicy(true, ArtifactRepositoryPolicy.UPDATE_POLICY_DAILY, ArtifactRepositoryPolicy.CHECKSUM_POLICY_WARN));
-                project.getRemoteArtifactRepositories().add(releases);
-            }
-
-            if (!hasRepository(project, "subway-snapshots")) {
-                ArtifactRepository snapshots = new MavenArtifactRepository(
-                        "subway-snapshots",
-                        repoBaseUrl + "/snapshots/",
-                        new DefaultRepositoryLayout(),
-                        new ArtifactRepositoryPolicy(true, ArtifactRepositoryPolicy.UPDATE_POLICY_DAILY, ArtifactRepositoryPolicy.CHECKSUM_POLICY_WARN),
-                        new ArtifactRepositoryPolicy(false, ArtifactRepositoryPolicy.UPDATE_POLICY_DAILY, ArtifactRepositoryPolicy.CHECKSUM_POLICY_WARN));
-                project.getRemoteArtifactRepositories().add(snapshots);
-            }
-        }
-
-        log.info("Subway: added release and snapshot repositories from {}", serverUrl);
-    }
-
-    private static boolean hasRepository(MavenProject project, String id) {
-        for (ArtifactRepository repo : project.getRemoteArtifactRepositories()) {
-            if (id.equals(repo.getId())) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static void setIfAbsent(Properties props, String key, String value) {
