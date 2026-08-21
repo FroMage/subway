@@ -191,11 +191,41 @@ public class MavenMetadataExtractor {
             }
         }
 
+        Set<String> extraRepoUrls = new HashSet<>();
+        for (Model model : effectiveModels) {
+            if (model.getRepositories() != null) {
+                for (Repository repo2 : model.getRepositories()) {
+                    String url = repo2.getUrl();
+                    if (url != null && !url.contains("repo.maven.apache.org")
+                            && !url.contains("repo1.maven.org")) {
+                        if (!url.endsWith("/")) {
+                            url += "/";
+                        }
+                        extraRepoUrls.add(url);
+                    }
+                }
+            }
+        }
+
         Set<String> foundInCentral = checkCentralBatch(needCentralCheck, httpClient, progress);
         for (String gavKey : foundInCentral) {
             String[] parts = gavKey.split(":");
             CentralArtifactCache.cache(parts[0], parts[1], parts[2]);
             cachedGavs.add(gavKey);
+        }
+
+        if (!extraRepoUrls.isEmpty()) {
+            Set<String> stillMissing = new HashSet<>(needCentralCheck);
+            stillMissing.removeAll(foundInCentral);
+            if (!stillMissing.isEmpty()) {
+                Set<String> foundInExtra = checkExtraRepositories(stillMissing, extraRepoUrls,
+                        httpClient);
+                for (String gavKey : foundInExtra) {
+                    String[] parts = gavKey.split(":");
+                    CentralArtifactCache.cache(parts[0], parts[1], parts[2]);
+                    cachedGavs.add(gavKey);
+                }
+            }
         }
 
         Set<String> unavailableGavs = new HashSet<>();
@@ -561,6 +591,51 @@ public class MavenMetadataExtractor {
                     found.size(), failed, total);
         }
 
+        return found;
+    }
+
+    private Set<String> checkExtraRepositories(Set<String> gavKeys, Set<String> repoUrls,
+            HttpClient httpClient) {
+        Set<String> found = new HashSet<>();
+        for (String repoUrl : repoUrls) {
+            Set<String> remaining = new HashSet<>(gavKeys);
+            remaining.removeAll(found);
+            if (remaining.isEmpty()) {
+                break;
+            }
+            log.infof("Checking %d dependencies against %s", remaining.size(), repoUrl);
+            List<String> gavList = new ArrayList<>(remaining);
+            int batchSize = 50;
+            for (int i = 0; i < gavList.size(); i += batchSize) {
+                List<String> batch = gavList.subList(i, Math.min(i + batchSize, gavList.size()));
+                Map<String, CompletableFuture<HttpResponse<Void>>> futures = new LinkedHashMap<>();
+                for (String gavKey : batch) {
+                    String[] parts = gavKey.split(":");
+                    String path = toArtifactPath(parts[0], parts[1], parts[2], "pom");
+                    HttpRequest request = HttpRequest.newBuilder()
+                            .uri(URI.create(repoUrl + path))
+                            .method("HEAD", HttpRequest.BodyPublishers.noBody())
+                            .timeout(Duration.ofSeconds(15))
+                            .build();
+                    futures.put(gavKey, httpClient.sendAsync(request,
+                            HttpResponse.BodyHandlers.discarding()));
+                }
+                for (Map.Entry<String, CompletableFuture<HttpResponse<Void>>> entry : futures.entrySet()) {
+                    try {
+                        HttpResponse<Void> resp = entry.getValue().join();
+                        if (resp.statusCode() == 200) {
+                            found.add(entry.getKey());
+                        }
+                    } catch (Exception e) {
+                        log.warnf("Failed to check %s on %s: %s", entry.getKey(), repoUrl,
+                                e.getCause() != null ? e.getCause().getMessage() : e.getMessage());
+                    }
+                }
+            }
+        }
+        if (!found.isEmpty()) {
+            log.infof("Found %d dependencies in extra repositories", found.size());
+        }
         return found;
     }
 
