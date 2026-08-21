@@ -1,33 +1,64 @@
 {#include main}
-{#title}{module.groupId}:{module.artifactId} - Subway{/title}
-<h1>Module Detail</h1>
+{#title}{module.groupId}:{module.artifactId}:{module.version} - Subway{/title}
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="/uploads">Uploads</a></li>
+        <li class="breadcrumb-item"><a href="/uploads/{upload.id}">Upload #{upload.id}</a></li>
+        <li class="breadcrumb-item active">{module.artifactId}:{module.version}</li>
+    </ol>
+</nav>
+
+<h1>{module.artifactId} <small class="text-muted">{module.version}</small></h1>
+
+{#if published}
+<div class="alert alert-success mb-3">
+    <i class="bi bi-check-circle me-1"></i>
+    This module has been published. <a href="/browse/module/{module.groupId}/{module.artifactId}/{module.version}">View published version</a>
+</div>
+{/if}
 
 <div class="card mb-4">
     <div class="card-body">
-        <h5 class="card-title">{module.groupId}:{module.artifactId}:{module.version}</h5>
         <div class="row">
             <div class="col-md-6">
                 <p>Group ID: <code>{module.groupId}</code></p>
                 <p>Artifact ID: <code>{module.artifactId}</code></p>
                 <p>Version: <code>{module.version}</code></p>
-                <p>Packaging: {module.packaging ?: 'jar'}</p>
-                {#if module.name}<p>Name: {module.name}</p>{/if}
-                {#if module.description}<p>Description: {module.description}</p>{/if}
+                <p>Packaging: <code>{module.packaging ?: 'jar'}</code></p>
+                {#if module.javaVersion}<p>Java: {module.javaVersion}</p>{/if}
+                <p>Resolution: {#if module.resolutionSuccessful}<span class="badge bg-success">Full</span>{#else}<span class="badge bg-warning">Partial (raw POM)</span>{/if}</p>
             </div>
             <div class="col-md-6">
+                {#if module.name}<p>Name: {module.name}</p>{/if}
+                {#if module.description}<p>Description: {module.description}</p>{/if}
                 {#if module.parentGroupId}
                 <p>Parent: {#if parentModuleId}<a href="/uploads/{upload.id}/module/{parentModuleId}"><code>{module.parentGroupId}:{module.parentArtifactId}:{module.parentVersion}</code></a>{#else}<code>{module.parentGroupId}:{module.parentArtifactId}:{module.parentVersion}</code>{/if}</p>
                 {/if}
-                {#if module.javaVersion}<p>Java Version: {module.javaVersion}</p>{/if}
-                {#if module.scmUrl}<p>SCM: <a href="{module.scmUrl}">{module.scmUrl}</a></p>{/if}
-                <p>Resolution: {#if module.resolutionSuccessful}<span class="badge bg-success">Full</span>{#else}<span class="badge bg-warning">Partial (raw POM)</span>{/if}</p>
+                {#if module.url}
+                <p>
+                    <i class="bi bi-house me-1"></i>
+                    <a href="{module.url}">{module.url}</a>
+                </p>
+                {/if}
+                {#if module.scmUrl}
+                <p>
+                    {#if module.scmUrl.contains('github.com')}
+                    <img src="/icons/github.svg" width="14" height="14" alt="GitHub" class="me-1">
+                    {#else if module.scmUrl.contains('gitlab')}
+                    <img src="/icons/gitlab.svg" width="14" height="14" alt="GitLab" class="me-1">
+                    {#else}
+                    <i class="bi bi-code-slash me-1"></i>
+                    {/if}
+                    <a href="{module.scmUrl}">{module.scmUrl}</a>
+                </p>
+                {/if}
             </div>
         </div>
     </div>
 </div>
 
 {#if !licenses.isEmpty}
-<h4>Licenses</h4>
+<h5>Licenses</h5>
 <ul>
     {#for license in licenses}
     <li>{#if license.url}<a href="{license.url}">{license.name ?: license.url}</a>{#else}{license.name}{/if}</li>
@@ -43,7 +74,7 @@
         <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-managed" type="button" role="tab">Managed Dependencies{#if !managedDependencies.isEmpty} <span class="badge bg-secondary">{managedDependencies.size}</span>{/if}</button>
     </li>
     <li class="nav-item" role="presentation">
-        <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-files" type="button" role="tab">Published Files{#if !files.isEmpty} <span class="badge bg-secondary">{files.size}</span>{/if}</button>
+        <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-files" type="button" role="tab">Files{#if !files.isEmpty} <span class="badge bg-secondary">{files.size}</span>{/if}</button>
     </li>
 </ul>
 <div class="tab-content mt-3">
@@ -51,70 +82,34 @@
         {#if dependencies.isEmpty}
         <p class="text-muted">No dependencies.</p>
         {#else}
-        <table class="table table-sm" id="dependenciesTable">
-            <thead>
-                <tr>
-                    <th>Group ID</th>
-                    <th>Artifact ID</th>
-                    <th>Version</th>
-                    <th>Scope</th>
-                    <th>Type</th>
-                    <th>Optional</th>
-                    <th>Links</th>
-                </tr>
-            </thead>
-            <tbody>
-                {#for dep in dependencies}
-                <tr>
-                    <td>{dep.groupId}</td>
-                    <td>{dep.artifactId}</td>
-                    <td>{dep.version}</td>
-                    <td>{dep.scope ?: 'compile'}</td>
-                    <td>{dep.type ?: 'jar'}</td>
-                    <td>{#if dep.optional}Yes{/if}</td>
-                    <td>{#if dep.version && !dep.version.endsWith('-SNAPSHOT') && !dep.version.contains('$')}<a href="https://mvnrepository.com/artifact/{dep.groupId}/{dep.artifactId}/{dep.version}" target="_blank" title="MVN Repository">mvnrepository</a> · <a href="https://central.sonatype.com/artifact/{dep.groupId}/{dep.artifactId}/{dep.version}" target="_blank" title="Sonatype Central">sonatype</a> · <a href="https://repo1.maven.org/maven2/{dep.groupId.replace('.', '/')}/{dep.artifactId}/{dep.version}/" target="_blank" title="Maven Central files">files</a>{/if}</td>
-                </tr>
-                {/for}
-            </tbody>
-        </table>
+        <div class="list-group">
+            {#for dep in dependencies}
+            {#module-item groupId=dep.groupId artifactId=dep.artifactId version=dep.version local=dep.local scope=dep.scope /}
+            {/for}
+        </div>
         {/if}
     </div>
     <div class="tab-pane fade" id="tab-managed" role="tabpanel">
         {#if managedDependencies.isEmpty}
-        <p class="text-muted">No managed dependencies declared in this module.</p>
+        <p class="text-muted">No managed dependencies.</p>
         {#else}
-        <table class="table table-sm" id="managedDepsTable">
-            <thead>
-                <tr>
-                    <th>Group ID</th>
-                    <th>Artifact ID</th>
-                    <th>Version</th>
-                    <th>Scope</th>
-                    <th>Type</th>
-                    <th>Links</th>
-                </tr>
-            </thead>
-            <tbody>
-                {#for dep in managedDependencies}
-                <tr>
-                    <td>{dep.groupId}</td>
-                    <td>{dep.artifactId}</td>
-                    <td>{dep.version}</td>
-                    <td>{dep.scope ?: 'compile'}</td>
-                    <td>{dep.type ?: 'jar'}</td>
-                    <td>{#if dep.version && !dep.version.endsWith('-SNAPSHOT') && !dep.version.contains('$')}<a href="https://mvnrepository.com/artifact/{dep.groupId}/{dep.artifactId}/{dep.version}" target="_blank" title="MVN Repository">mvnrepository</a> · <a href="https://central.sonatype.com/artifact/{dep.groupId}/{dep.artifactId}/{dep.version}" target="_blank" title="Sonatype Central">sonatype</a> · <a href="https://repo1.maven.org/maven2/{dep.groupId.replace('.', '/')}/{dep.artifactId}/{dep.version}/" target="_blank" title="Maven Central files">files</a>{/if}</td>
-                </tr>
-                {/for}
-            </tbody>
-        </table>
+        <div class="list-group">
+            {#for dep in managedDependencies}
+            {#module-item groupId=dep.groupId artifactId=dep.artifactId version=dep.version local=dep.local scope=dep.scope /}
+            {/for}
+        </div>
         {/if}
     </div>
     <div class="tab-pane fade" id="tab-files" role="tabpanel">
-        <p><a href="/uploads/{upload.id}/{module.groupId.replace('.', '/')}/{module.artifactId}/{module.version}">Browse folder</a></p>
-        {#if files.isEmpty}
-        <p class="text-muted">No published files.</p>
+        {#if published}
+        <p><a href="/browse/{browsePath}" class="btn btn-sm btn-outline-secondary">Browse directory</a></p>
         {#else}
-        <table class="table table-sm table-hover" id="filesTable">
+        <p><a href="/uploads/{upload.id}/{module.groupId.replace('.', '/')}/{module.artifactId}/{module.version}" class="btn btn-sm btn-outline-secondary">Browse directory</a></p>
+        {/if}
+        {#if files.isEmpty}
+        <p class="text-muted">No files.</p>
+        {#else}
+        <table class="table table-sm table-hover">
             <thead>
                 <tr>
                     <th>Name</th>
@@ -126,10 +121,10 @@
             <tbody>
                 {#for file in files}
                 <tr>
-                    <td><a href="/uploads/{upload.id}/{file.viewable ? 'view' : 'raw'}/{file.fullPath}">{file.name}</a></td>
+                    <td>{#if published}{#if file.viewable}<a href="/browse/{#if snapshot}snapshots{#else}releases{/if}/view/{file.fullPath}">{file.name}</a>{#else}{file.name}{/if}{#else}<a href="/uploads/{upload.id}/{file.viewable ? 'view' : 'raw'}/{file.fullPath}">{file.name}</a>{/if}</td>
                     <td>{file.size.humanSize()}</td>
                     <td>{#if file.signedBy}{#if file.signerKeyUrl}<a href="{file.signerKeyUrl}" target="_blank">{file.signedBy}</a>{#else}{file.signedBy}{/if}{/if}</td>
-                    <td><a href="/uploads/{upload.id}/raw/{file.fullPath}" class="btn btn-sm btn-outline-secondary">Download</a></td>
+                    <td>{#if published}<a href="/browse/{#if snapshot}snapshots{#else}releases{/if}/raw/{file.fullPath}" class="btn btn-sm btn-outline-secondary">Download</a>{#else}<a href="/uploads/{upload.id}/raw/{file.fullPath}" class="btn btn-sm btn-outline-secondary">Download</a>{/if}</td>
                 </tr>
                 {/for}
             </tbody>

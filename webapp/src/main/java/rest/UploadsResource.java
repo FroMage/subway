@@ -1,5 +1,6 @@
 package rest;
 
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.sql.Blob;
 import java.sql.SQLException;
@@ -7,6 +8,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -56,6 +58,10 @@ public class UploadsResource extends ControllerWithUser<User> {
             String packaging, boolean resolved) {
     }
 
+    public record EnrichedDep(String groupId, String artifactId, String version,
+            String type, String scope, String classifier, boolean optional, boolean local) {
+    }
+
     @CheckedTemplate
     static class Templates {
         public static native TemplateInstance list(User user, List<UploadSummary> uploads);
@@ -69,10 +75,11 @@ public class UploadsResource extends ControllerWithUser<User> {
                 long fileSize, List<BreadcrumbEntry> breadcrumbs, String parentPath);
 
         public static native TemplateInstance moduleDetail(User user, UploadSummary upload,
-                ModuleMetadata module, List<MavenMetadataExtractor.DepInfo> dependencies,
-                List<MavenMetadataExtractor.DepInfo> managedDependencies,
+                ModuleMetadata module, List<EnrichedDep> dependencies,
+                List<EnrichedDep> managedDependencies,
                 List<MavenMetadataExtractor.LicenseInfo> licenses,
-                List<DirectoryEntry> files, Long parentModuleId);
+                List<DirectoryEntry> files, Long parentModuleId, boolean published,
+                boolean snapshot, String browsePath);
     }
 
     public TemplateInstance list() {
@@ -104,15 +111,20 @@ public class UploadsResource extends ControllerWithUser<User> {
 
     @Transactional
     @Path("/{id}/view/{filePath:.+}")
-    public TemplateInstance viewFile(@RestPath long id, @RestPath String filePath) {
+    public Object viewFile(@RestPath long id, @RestPath String filePath) {
         StagingRepository repo = StagingRepository.findById(id);
         if (repo == null || !repo.user.id.equals(getUser().id)) {
-            list();
+            return list();
         }
 
         StagingFile file = StagingFile.findByRepositoryAndPath(repo, filePath);
         if (file == null || file.receivedAt == null) {
-            detail(id);
+            return detail(id);
+        }
+
+        if (file.content == null && repo.status == StagingRepository.StagingStatus.PUBLISHED) {
+            String repoType = filePath.contains("-SNAPSHOT") ? "snapshots" : "releases";
+            return Response.seeOther(URI.create("/browse/" + repoType + "/view/" + filePath)).build();
         }
 
         boolean viewable = isTextFile(filePath);
@@ -142,7 +154,16 @@ public class UploadsResource extends ControllerWithUser<User> {
         }
 
         StagingFile file = StagingFile.findByRepositoryAndPath(repo, filePath);
-        if (file == null || file.receivedAt == null || file.content == null) {
+        if (file == null || file.receivedAt == null) {
+            return Response.status(Response.Status.NOT_FOUND).build();
+        }
+
+        if (file.content == null && repo.status == StagingRepository.StagingStatus.PUBLISHED) {
+            String repoType = filePath.contains("-SNAPSHOT") ? "snapshots" : "releases";
+            return Response.seeOther(URI.create("/browse/" + repoType + "/raw/" + filePath)).build();
+        }
+
+        if (file.content == null) {
             return Response.status(Response.Status.NOT_FOUND).build();
         }
 
@@ -167,6 +188,11 @@ public class UploadsResource extends ControllerWithUser<User> {
             return detail(id);
         }
 
+        boolean published = repo.status == StagingRepository.StagingStatus.PUBLISHED;
+        boolean snapshot = module.version.endsWith("-SNAPSHOT");
+        String moduleDir = module.groupId.replace('.', '/') + "/" + module.artifactId + "/" + module.version;
+        String browsePath = (snapshot ? "snapshots" : "releases") + "/" + moduleDir;
+
         List<StagingFile> allFiles = StagingFile.findByRepository(repo);
         UploadSummary summary = toSummary(repo, allFiles);
         List<StagingFile> receivedFiles = allFiles.stream()
@@ -178,6 +204,10 @@ public class UploadsResource extends ControllerWithUser<User> {
                 new TypeReference<>() {});
         List<MavenMetadataExtractor.LicenseInfo> licenses = parseJson(module.licensesJson,
                 new TypeReference<>() {});
+
+        Set<String> localGavs = collectLocalGavs(dependencies, managedDependencies);
+        List<EnrichedDep> enrichedDeps = enrichDeps(dependencies, localGavs);
+        List<EnrichedDep> enrichedManaged = enrichDeps(managedDependencies, localGavs);
 
         String modulePrefix = module.groupId.replace('.', '/') + "/" + module.artifactId + "/";
         List<StagingFile> moduleFiles = receivedFiles.stream()
@@ -238,8 +268,38 @@ public class UploadsResource extends ControllerWithUser<User> {
             }
         }
 
-        return Templates.moduleDetail(getUser(), summary, module, dependencies, managedDependencies,
-                licenses, files, parentModuleId);
+        return Templates.moduleDetail(getUser(), summary, module, enrichedDeps, enrichedManaged,
+                licenses, files, parentModuleId, published, snapshot, browsePath);
+    }
+
+    private Set<String> collectLocalGavs(List<MavenMetadataExtractor.DepInfo> deps,
+            List<MavenMetadataExtractor.DepInfo> managed) {
+        Set<String> candidates = new HashSet<>();
+        for (var d : deps) {
+            if (d.version() != null) candidates.add(d.groupId() + ":" + d.artifactId() + ":" + d.version());
+        }
+        for (var d : managed) {
+            if (d.version() != null) candidates.add(d.groupId() + ":" + d.artifactId() + ":" + d.version());
+        }
+
+        Set<String> local = new HashSet<>();
+        for (String gav : candidates) {
+            String[] parts = gav.split(":");
+            if (ModuleMetadata.findPublishedByGav(parts[0], parts[1], parts[2]) != null) {
+                local.add(gav);
+            }
+        }
+        return local;
+    }
+
+    private List<EnrichedDep> enrichDeps(List<MavenMetadataExtractor.DepInfo> deps,
+            Set<String> localGavs) {
+        return deps.stream().map(d -> {
+            boolean local = d.version() != null
+                    && localGavs.contains(d.groupId() + ":" + d.artifactId() + ":" + d.version());
+            return new EnrichedDep(d.groupId(), d.artifactId(), d.version(),
+                    d.type(), d.scope(), d.classifier(), d.optional(), local);
+        }).toList();
     }
 
     private static <T> List<T> parseJson(String json, TypeReference<List<T>> typeRef) {

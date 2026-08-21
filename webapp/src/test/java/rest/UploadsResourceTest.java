@@ -245,7 +245,7 @@ class UploadsResourceTest {
                 .body(containsString("Test Browse Module"))
                 .body(containsString("A test module"))
                 .body(containsString("quarkus-parent"))
-                .body(containsString("Java Version"))
+                .body(containsString("Java:"))
                 .body(containsString("17"));
     }
 
@@ -259,9 +259,7 @@ class UploadsResourceTest {
                 .body(containsString("Dependencies"))
                 .body(containsString("quarkus-core"))
                 .body(containsString("3.0.0"))
-                .body(containsString("mvnrepository.com/artifact/io.quarkus/quarkus-core/3.0.0"))
-                .body(containsString("central.sonatype.com/artifact/io.quarkus/quarkus-core/3.0.0"))
-                .body(containsString("repo1.maven.org/maven2/io/quarkus/quarkus-core/3.0.0/"));
+                .body(containsString("central.sonatype.com/artifact/io.quarkus/quarkus-core"));
     }
 
     @Test
@@ -292,12 +290,12 @@ class UploadsResourceTest {
                 .get("/uploads/" + uploadId + "/module/" + moduleId)
                 .then()
                 .statusCode(200)
-                .body(containsString("Published Files"))
+                .body(containsString("Files"))
                 .body(containsString("browse-1.0.pom"))
                 .body(containsString("browse-1.0.jar"))
                 .body(containsString("Download"))
                 .body(containsString("/uploads/" + uploadId + "/io/quarkus/test/browse/1.0"))
-                .body(containsString("Browse folder"));
+                .body(containsString("Browse directory"));
     }
 
     @Test
