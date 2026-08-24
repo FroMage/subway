@@ -118,9 +118,8 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
             return Map.of();
         }
 
-        progress.signing(toSign.size());
-
         ArtifactSigner signer = ArtifactSigner.create();
+        progress.signing(toSign.size());
         Map<String, byte[]> signatures = new HashMap<>();
         int count = 0;
 
