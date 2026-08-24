@@ -17,9 +17,11 @@ class TerminalProgress {
 
     private final PrintStream out;
     private final boolean color;
+    private final int termWidth;
     private final long startNanos;
     private long bytesUploaded;
     private long uploadStartNanos;
+    private long signingNanos;
     private long negotiateNanos;
     private long uploadNanos;
     private long validateNanos;
@@ -28,6 +30,7 @@ class TerminalProgress {
         this.out = System.out;
         this.color = !System.getenv().containsKey("NO_COLOR")
                 && System.console() != null;
+        this.termWidth = detectTerminalWidth();
         this.startNanos = System.nanoTime();
     }
 
@@ -41,12 +44,13 @@ class TerminalProgress {
     }
 
     void signingDone(int count) {
+        signingNanos = System.nanoTime() - startNanos;
         String check = color ? GREEN + "✓" + RESET : "done";
         out.println(CLEAR_LINE + label("Signing") + "  " + check + "  " + count + " signatures generated");
     }
 
     void negotiateDone() {
-        negotiateNanos = System.nanoTime() - startNanos;
+        negotiateNanos = System.nanoTime() - startNanos - signingNanos;
     }
 
     void negotiating(String releaseId, int totalArtifacts, int needed) {
@@ -112,7 +116,7 @@ class TerminalProgress {
     }
 
     void uploadComplete(int fileCount) {
-        uploadNanos = System.nanoTime() - startNanos - negotiateNanos;
+        uploadNanos = System.nanoTime() - startNanos - signingNanos - negotiateNanos;
         out.println();
     }
 
@@ -163,13 +167,13 @@ class TerminalProgress {
     }
 
     void validationDone() {
-        validateNanos = System.nanoTime() - startNanos - negotiateNanos - uploadNanos;
+        validateNanos = System.nanoTime() - startNanos - signingNanos - negotiateNanos - uploadNanos;
         String check = color ? GREEN + "✓" + RESET : "done";
         out.println(CLEAR_LINE + label("Validating") + "  " + check);
     }
 
     void validationFailed() {
-        validateNanos = System.nanoTime() - startNanos - negotiateNanos - uploadNanos;
+        validateNanos = System.nanoTime() - startNanos - signingNanos - negotiateNanos - uploadNanos;
         String cross = color ? "\033[31m✗" + RESET : "FAILED";
         out.println(CLEAR_LINE + label("Validating") + "  " + cross);
     }
@@ -177,7 +181,8 @@ class TerminalProgress {
     void published(String releaseId, int artifactCount, long totalBytes) {
         printStage("Published", releaseId + " (" + artifactCount + " artifacts, "
                 + humanSize(totalBytes) + ") in " + formatNanos(System.nanoTime() - startNanos));
-        printStage("", dim("negotiate " + formatNanos(negotiateNanos)
+        printStage("", dim("sign " + formatNanos(signingNanos)
+                + "  negotiate " + formatNanos(negotiateNanos)
                 + "  upload " + formatNanos(uploadNanos)
                 + "  validate " + formatNanos(validateNanos)));
     }
@@ -212,11 +217,61 @@ class TerminalProgress {
 
     private void printOverwrite(String line) {
         if (color) {
-            out.print(CLEAR_LINE + line);
+            out.print(CLEAR_LINE + truncateToTermWidth(line));
             out.flush();
         } else {
             out.println(line);
         }
+    }
+
+    private String truncateToTermWidth(String line) {
+        if (termWidth <= 0) {
+            return line;
+        }
+        int cols = termWidth;
+        int visible = 0;
+        boolean inEscape = false;
+        int cutIndex = -1;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c == '\033') {
+                inEscape = true;
+            } else if (inEscape) {
+                if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
+                    inEscape = false;
+                }
+            } else {
+                visible++;
+                if (visible >= cols && cutIndex < 0) {
+                    cutIndex = i;
+                }
+            }
+        }
+        if (cutIndex < 0) {
+            return line;
+        }
+        return line.substring(0, cutIndex) + RESET;
+    }
+
+    private static int detectTerminalWidth() {
+        String cols = System.getenv("COLUMNS");
+        if (cols != null) {
+            try {
+                return Integer.parseInt(cols.trim());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        try {
+            Process p = new ProcessBuilder("tput", "cols")
+                    .redirectErrorStream(true).start();
+            String output = new String(p.getInputStream().readAllBytes()).trim();
+            p.waitFor();
+            if (p.exitValue() == 0) {
+                return Integer.parseInt(output);
+            }
+        } catch (Exception ignored) {
+        }
+        return 0;
     }
 
     static String humanSize(long bytes) {

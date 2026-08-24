@@ -50,10 +50,10 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
 
     @Override
     protected void doPublish(ArtifactStore store) throws IOException {
-        Map<String, byte[]> signatures = signArtifacts(store);
+        TerminalProgress progress = new TerminalProgress();
+        Map<String, byte[]> signatures = signArtifacts(store, progress);
         List<ManifestEntry> manifest = buildManifest(store, signatures);
         String releaseId = store.name() + "-" + manifestHash(manifest);
-        TerminalProgress progress = new TerminalProgress();
 
         try (SubwayClient client = new SubwayClient(config.serverTarget(), config.token())) {
             NegotiateResult result = client.negotiate(releaseId, manifest);
@@ -94,7 +94,7 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
         progress.published(releaseId, manifest.size(), totalBytes);
     }
 
-    private Map<String, byte[]> signArtifacts(ArtifactStore store) throws IOException {
+    private Map<String, byte[]> signArtifacts(ArtifactStore store, TerminalProgress progress) throws IOException {
         Set<String> existingPaths = new HashSet<>();
         List<Artifact> toSign = new ArrayList<>();
 
@@ -118,7 +118,6 @@ public class SubwayPublisher extends ArtifactStorePublisherSupport {
             return Map.of();
         }
 
-        TerminalProgress progress = new TerminalProgress();
         progress.signing(toSign.size());
 
         ArtifactSigner signer = ArtifactSigner.create();
