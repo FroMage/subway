@@ -6,12 +6,12 @@
 
     <parent>
         <groupId>io.quarkus.subway</groupId>
-        <artifactId>maven-subway</artifactId>
+        <artifactId>subway</artifactId>
         <version>1.0.0-SNAPSHOT</version>
     </parent>
 
-    <artifactId>subway-maven-transport</artifactId>
-    <name>Subway - Maven Transport</name>
+    <artifactId>subway-transport</artifactId>
+    <name>Subway - Transport</name>
     <description>Njord publisher that uploads artifacts via the Subway gRPC negotiate/upload/commit protocol</description>
 
     <dependencies>

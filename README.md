@@ -59,10 +59,10 @@ See `benchmarks.txt` for upload strategy comparisons and resilience testing deta
 ## Project Structure
 
 ```
-maven-subway/
+subway/
 ├── client/                Standalone upload client (Vert.x, no Maven dependency)
 ├── cli/                   JBang-compatible CLI (login, gpg, namespace)
-├── maven-transport/       Njord publisher plugin ("subway")
+├── transport/             Njord publisher plugin ("subway")
 ├── extension/             Maven core extension bundling Njord + Subway
 └── webapp/                Quarkus Renarde web app — upload server
     └── src/main/java/rest/

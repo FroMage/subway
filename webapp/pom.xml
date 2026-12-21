@@ -6,7 +6,7 @@
 
     <parent>
         <groupId>io.quarkus.subway</groupId>
-        <artifactId>maven-subway</artifactId>
+        <artifactId>subway</artifactId>
         <version>1.0.0-SNAPSHOT</version>
     </parent>
 
@@ -49,7 +49,7 @@
         <dependency>
             <groupId>io.quarkiverse.web-bundler</groupId>
             <artifactId>quarkus-web-bundler</artifactId>
-            <version>2.3.3</version>
+            <version>4.0.0</version>
         </dependency>
         <dependency>
             <groupId>org.mvnpm</groupId>

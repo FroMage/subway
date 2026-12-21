@@ -5,7 +5,7 @@ import picocli.CommandLine.Command;
 
 @Command(name = "subway", mixinStandardHelpOptions = true,
         version = "subway 1.0.0-SNAPSHOT",
-        description = "Subway Maven artifact publishing CLI",
+        description = "Subway artifact publishing CLI",
         subcommands = {SetupCommand.class, LoginCommand.class, GpgCommand.class, NamespaceCommand.class})
 public class SubwayCli implements Runnable {
 

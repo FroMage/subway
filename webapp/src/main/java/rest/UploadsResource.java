@@ -23,8 +23,8 @@ import jakarta.transaction.Transactional;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.core.Response;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 import model.GpgKey;
 import model.ModuleMetadata;
@@ -40,7 +40,7 @@ import org.jboss.resteasy.reactive.RestPath;
 @Path("/uploads")
 public class UploadsResource extends ControllerWithUser<User> {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
     public record UploadSummary(long id, String releaseId, LocalDateTime createdAt,
             LocalDateTime deployedAt, String originIp, String status,
