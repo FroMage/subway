@@ -313,11 +313,23 @@ class MavenDeployTest {
         return settingsFile;
     }
 
+    /** The Maven running this build if known, otherwise whatever {@code mvn} is on the PATH. */
+    private static String mvnExecutable() {
+        String mavenHome = System.getProperty("maven.home");
+        if (mavenHome != null) {
+            Path mvn = Path.of(mavenHome, "bin", "mvn");
+            if (Files.isExecutable(mvn)) {
+                return mvn.toString();
+            }
+        }
+        return "mvn";
+    }
+
     private MavenResult runMavenDeploy(Path projectDir, String token) throws Exception {
         Path settingsFile = createSettingsXml(token);
 
         ProcessBuilder pb = new ProcessBuilder(
-                "/usr/local/sbin/mvn", "deploy",
+                mvnExecutable(), "deploy",
                 "-s", settingsFile.toAbsolutePath().toString(),
                 "-B", "-e",
                 "--no-transfer-progress");
