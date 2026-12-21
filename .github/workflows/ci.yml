@@ -21,5 +21,7 @@ jobs:
           java-version: 21
           cache: maven
       # The webapp tests start PostgreSQL through Quarkus Dev Services (Docker is available on the runner).
+      # "install" rather than "verify": MavenDeployTest runs a nested mvn that resolves
+      # subway-njord-extension from the local repository.
       - name: Build and test
-        run: mvn --batch-mode --no-transfer-progress verify
+        run: mvn --batch-mode --no-transfer-progress install
