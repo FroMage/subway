@@ -27,8 +27,8 @@ import java.util.stream.Collectors;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.transaction.Transactional;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 
 import model.CentralArtifactCache;
 import model.GpgKey;
@@ -62,7 +62,7 @@ public class MavenMetadataExtractor {
 
     private static final Logger log = Logger.getLogger(MavenMetadataExtractor.class);
     private static final String MAVEN_CENTRAL = "https://repo1.maven.org/maven2/";
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
     public record ValidationResult(List<String> errors) {
         public boolean success() {
@@ -736,7 +736,7 @@ public class MavenMetadataExtractor {
         try {
             String json = MAPPER.writeValueAsString(obj);
             return "[]".equals(json) ? null : json;
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             return null;
         }
     }
@@ -747,7 +747,7 @@ public class MavenMetadataExtractor {
         }
         try {
             return MAPPER.writeValueAsString(errors);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             return null;
         }
     }

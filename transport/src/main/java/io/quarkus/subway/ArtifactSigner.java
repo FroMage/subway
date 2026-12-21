@@ -42,6 +42,14 @@ class ArtifactSigner {
         this.privateKey = privateKey;
     }
 
+    /** Creates a signer from an already-loaded key, bypassing the gpg keyring (used by tests). */
+    static ArtifactSigner create(PGPSecretKey secretKey, char[] passphrase) throws IOException {
+        if (Security.getProvider("BC") == null) {
+            Security.addProvider(new BouncyCastleProvider());
+        }
+        return new ArtifactSigner(secretKey, decryptKey(secretKey, passphrase));
+    }
+
     static ArtifactSigner create() throws IOException {
         if (Security.getProvider("BC") == null) {
             Security.addProvider(new BouncyCastleProvider());

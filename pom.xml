@@ -28,8 +28,8 @@
         <maven-resolver.version>1.9.22</maven-resolver.version>
         <sisu.version>0.9.0.M3</sisu.version>
 
-        <quarkus.platform.version>3.38.1</quarkus.platform.version>
-        <renarde.version>3.1.8</renarde.version>
+        <quarkus.platform.version>4.0.2</quarkus.platform.version>
+        <renarde.version>4.0.1</renarde.version>
 
         <junit.version>5.11.4</junit.version>
         <assertj.version>3.27.3</assertj.version>
