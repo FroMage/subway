@@ -38,5 +38,5 @@
 
   <!-- Tagline -->
   <text x="122" y="82" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif"
-        font-size="14" fill="#666" letter-spacing="0.5">Maven artifact publishing</text>
+        font-size="14" fill="#666" letter-spacing="0.5">Artifact publishing</text>
 </svg>

@@ -5,15 +5,15 @@
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>io.quarkus.subway</groupId>
-    <artifactId>maven-subway</artifactId>
+    <artifactId>subway</artifactId>
     <version>1.0.0-SNAPSHOT</version>
     <packaging>pom</packaging>
 
-    <name>Subway - Maven Artifact Publisher</name>
+    <name>Subway - Artifact Publisher</name>
 
     <modules>
         <module>client</module>
-        <module>maven-transport</module>
+        <module>transport</module>
         <module>extension</module>
         <module>cli</module>
         <module>webapp</module>
